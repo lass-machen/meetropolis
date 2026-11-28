@@ -19,11 +19,13 @@ describe('buildSavePosition', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    localStorage.clear();
     fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    localStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -49,5 +51,16 @@ describe('buildSavePosition', () => {
     await save({ immediate: true });
 
     expect(sentBodies(fetchMock)).toEqual([expect.objectContaining({ x: 0, y: 48 })]);
+  });
+
+  it('marks a pending position save only when a save is actually sent', async () => {
+    const saveKnown = buildSavePosition(makeParams({ x: 400, y: 320 }));
+    await saveKnown({ immediate: true });
+    expect(localStorage.getItem('meetropolis.pendingPositionSave')).toBe('1');
+
+    localStorage.clear();
+    const saveUnknown = buildSavePosition(makeParams({}));
+    await saveUnknown({ immediate: true });
+    expect(localStorage.getItem('meetropolis.pendingPositionSave')).toBeNull();
   });
 });

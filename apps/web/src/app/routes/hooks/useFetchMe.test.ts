@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fetchMeOnce, runFetchMe, type UseFetchMeParams, type FetchMeRetryOptions } from './useFetchMe';
 
 const FAST_RETRY: FetchMeRetryOptions = {
@@ -73,8 +73,14 @@ describe('fetchMeOnce', () => {
 });
 
 describe('runFetchMe boot behavior', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   afterEach(() => {
+    localStorage.clear();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('signs the user in on a 200 and clears the offline flag', async () => {
@@ -148,5 +154,48 @@ describe('runFetchMe boot behavior', () => {
 
     expect(params.setMe).not.toHaveBeenCalled();
     expect(params.setAuthChecked).not.toHaveBeenCalled();
+  });
+
+  it('skips position re-poll when no lastPosition and no pending save marker', async () => {
+    const userWithoutPos = { ...OK_USER, lastPosition: undefined };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, userWithoutPos));
+    vi.stubGlobal('fetch', fetchMock);
+    const params = makeParams();
+
+    await runFetchMe(params, { cancelled: false }, FAST_RETRY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(params.setPositionReady).toHaveBeenCalledWith(true);
+  });
+
+  it('re-polls when a pending save marker is set and then clears it', async () => {
+    localStorage.setItem('meetropolis.pendingPositionSave', '1');
+    const userWithoutPos = { id: 'u1', email: 'u1@test', name: 'User One', role: 'member' };
+    const userWithPos = { ...userWithoutPos, lastPosition: { x: 10, y: 20 } };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, userWithoutPos))
+      .mockResolvedValueOnce(jsonResponse(200, userWithPos));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+    const params = makeParams();
+
+    const done = runFetchMe(params, { cancelled: false }, FAST_RETRY);
+    await vi.advanceTimersByTimeAsync(150);
+    await done;
+
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(params.localPosRef.current).toEqual(expect.objectContaining({ x: 10, y: 20 }));
+    expect(localStorage.getItem('meetropolis.pendingPositionSave')).toBeNull();
+  });
+
+  it('clears the pending save marker when lastPosition is already present', async () => {
+    localStorage.setItem('meetropolis.pendingPositionSave', '1');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, OK_USER)));
+    const params = makeParams();
+
+    await runFetchMe(params, { cancelled: false }, FAST_RETRY);
+
+    expect(localStorage.getItem('meetropolis.pendingPositionSave')).toBeNull();
   });
 });
