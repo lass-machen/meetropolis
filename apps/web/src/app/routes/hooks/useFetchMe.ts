@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { logger } from '../../../lib/logger';
 import { computeBackoffDelayMs, type BackoffOptions } from '../../../lib/backoff';
 import { setAuthTenantSlug } from '../../../lib/colyseus';
+import { clearPendingPositionSave, hasPendingPositionSave } from './pendingPositionSave';
 
 export type AdminCapabilities = {
   hasBilling: boolean;
@@ -154,6 +155,10 @@ async function resolvePosition(
   const lp = user.lastPosition;
   if (lp && typeof lp.x === 'number' && typeof lp.y === 'number') {
     applyPosition(user, { x: lp.x, y: lp.y }, localPosRef);
+    clearPendingPositionSave();
+    return user;
+  }
+  if (!hasPendingPositionSave()) {
     return user;
   }
   const posBackoff = [150, 300, 600, 1200];
@@ -168,6 +173,7 @@ async function resolvePosition(
         const nlp = next.lastPosition;
         if (nlp && typeof nlp.x === 'number' && typeof nlp.y === 'number') {
           applyPosition(next, { x: nlp.x, y: nlp.y }, localPosRef);
+          clearPendingPositionSave();
           return current;
         }
       }
@@ -175,6 +181,7 @@ async function resolvePosition(
       logger.debug('[WorldApp] Operation failed', e);
     }
   }
+  clearPendingPositionSave();
   return current;
 }
 

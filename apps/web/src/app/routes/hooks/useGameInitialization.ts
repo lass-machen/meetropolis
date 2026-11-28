@@ -13,6 +13,7 @@ import type { WorldRoom } from '../../../types/colyseus';
 import type { AVManager } from '../../../av/avManager';
 import type { EditorState, Asset } from '../../../services/EditorService';
 import type { WorldUi } from './useWorldAppState';
+import { markPendingPositionSave } from './pendingPositionSave';
 
 interface UseGameInitializationParams {
   authChecked: boolean;
@@ -74,6 +75,7 @@ export function buildSavePosition(params: UseGameInitializationParams) {
       direction: lastSavedPositionRef.current.direction,
       mapName: currentMapName,
     });
+    markPendingPositionSave();
     try {
       if (opts?.immediate) {
         fetch(`${apiBase}/auth/position`, {

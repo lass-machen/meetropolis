@@ -4,6 +4,7 @@ import { gameBridge } from '../bridge';
 import { logger } from '../../lib/logger';
 import { EditorService } from '../../services/EditorService';
 import { getApiBaseFromWindow } from '../../lib/runtimeConfig';
+import { markPendingPositionSave } from '../../app/routes/hooks/pendingPositionSave';
 
 type ChangeMapRoom = {
   send: (type: string, data: unknown) => void;
@@ -84,6 +85,7 @@ function persistPositionToServer(confirmed: MapChangeConfirmation, targetMapName
       direction: 'down',
       mapName: targetMapName,
     });
+    markPendingPositionSave();
     fetch(`${apiBase}/auth/position`, {
       method: 'POST',
       credentials: 'include',
