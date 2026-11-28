@@ -30,6 +30,7 @@ const FIREFOX_MEDIA_PREFS = {
   'media.peerconnection.ice.loopback': true,
   'permissions.default.camera': 1,
   'permissions.default.microphone': 1,
+  'media.cubeb.force_null_context': true,
 };
 
 export async function provideRoomUsers(args: {

@@ -79,6 +79,8 @@ const projects: Project[] = [
           'media.peerconnection.ice.loopback': true,
           'permissions.default.camera': 1,
           'permissions.default.microphone': 1,
+          // No CoreAudio output stream: Apple AudioDSP crash, Mozilla bug 1866595.
+          'media.cubeb.force_null_context': true,
         },
       },
     },
