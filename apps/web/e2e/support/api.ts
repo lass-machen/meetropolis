@@ -101,6 +101,26 @@ async function readJson(response: Awaited<ReturnType<APIRequestContext['get']>>,
   return body;
 }
 
+export function assertConfirmationMailSent(body: Record<string, unknown>, route: string): void {
+  if (body.delivery === 'sent') return;
+  if (body.delivery === 'unavailable') {
+    throw new Error(
+      `${route}: the server could not send the confirmation email (delivery: unavailable). Check the mail transport of the test stack.`,
+    );
+  }
+  if (body.delivery === 'admin') {
+    throw new Error(
+      `${route}: the account waits for administrator confirmation (delivery: admin); no confirmation email is sent.`,
+    );
+  }
+  if (body.delivery === 'cooldown') {
+    throw new Error(
+      `${route}: the confirmation email is in cooldown (delivery: cooldown, retryAfter: ${String(body.retryAfter)}s).`,
+    );
+  }
+  throw new Error(`${route}: unexpected confirmation delivery state (delivery: ${String(body.delivery)}).`);
+}
+
 export class MeetropolisApi {
   constructor(
     private readonly request: APIRequestContext,
@@ -124,6 +144,7 @@ export class MeetropolisApi {
       throw new Error(`${route}: HTTP ${response.status()}.`);
     }
     if ('token' in body || 'verifyUrl' in body) throw new Error('Account response contains a confirmation secret.');
+    assertConfirmationMailSent(body, route);
     const mailpitUrl = process.env.MAILPIT_URL;
     if (!mailpitUrl || !['127.0.0.1', 'localhost'].includes(new URL(mailpitUrl).hostname)) {
       throw new Error('The assigned local mailbox is not configured.');

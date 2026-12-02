@@ -64,7 +64,7 @@
   },
   "devDependencies": {
     "@livekit/rtc-node": "^1.2.2",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/compression": "^1.8.1",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",

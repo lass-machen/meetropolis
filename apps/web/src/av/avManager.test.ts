@@ -286,19 +286,33 @@ describe('AVManager', () => {
 
   it('enables mic after join when previously pending (deterministic join order)', async () => {
     vi.useFakeTimers();
-    const { joinLivekitRoom } = await import('../lib/livekit');
-    const mgr = makeManager() as any;
-    // Enable mic before connect to trigger the pending flag
-    await mgr.setMicrophoneEnabled(true);
-    // Trigger the join.
-    const p = mgr.switchTo('world');
-    // Wait for switchTo to resolve.
-    await p;
-    // The pending activation runs via setTimeout(250).
-    vi.advanceTimersByTime(300);
-    const fakeRoom: any = await (joinLivekitRoom as any).mock.results[0].value;
-    expect(fakeRoom.localParticipant.publishTrack).toHaveBeenCalled();
-    vi.useRealTimers();
+    // precondition, permission granted.
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn(() => Promise.resolve({ getTracks: () => [] })) },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const { joinLivekitRoom } = await import('../lib/livekit');
+      const mgr = makeManager() as any;
+      // Enable mic before connect to trigger the pending flag
+      await mgr.setMicrophoneEnabled(true);
+      // Trigger the join.
+      const p = mgr.switchTo('world');
+      // Wait for switchTo to resolve.
+      await p;
+      // The pending activation runs via setTimeout(250).
+      vi.advanceTimersByTime(300);
+      const fakeRoom: any = await (joinLivekitRoom as any).mock.results[0].value;
+      expect(fakeRoom.localParticipant.publishTrack).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      try {
+        delete (globalThis.navigator as { mediaDevices?: unknown }).mediaDevices;
+      } catch {
+        /* ignore */
+      }
+    }
   });
 
   // Note: Test for 'Audio-Unlock-Handler' removed after refactor

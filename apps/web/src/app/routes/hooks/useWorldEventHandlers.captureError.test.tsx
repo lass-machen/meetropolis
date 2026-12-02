@@ -108,6 +108,19 @@ describe('useWorldEventHandlers captureError (Q-AV-2)', () => {
     expect(result.current.captureError).toBeNull();
   });
 
+  it('ändert avState.cam nicht wenn avRef.current null ist', async () => {
+    const { params, state, avRef } = makeParams(makeAvState());
+    (avRef as { current: AvMock | null }).current = null;
+    const { result } = renderHook((p: Params) => useWorldEventHandlers(p), { initialProps: params });
+
+    await act(async () => {
+      await result.current.handleToggleCam();
+    });
+
+    expect(state.cam).toBe(false);
+    expect(result.current.captureError).toBeNull();
+  });
+
   it('meldet eine abgelehnte Kamera-Aktivierung per Hinweis-Key und rollt den UI-Schalter zurück', async () => {
     const { params, state } = makeParams(makeAvState(), {
       setCameraEnabled: vi.fn().mockRejectedValue(new Error('NotFoundError: device missing')),
