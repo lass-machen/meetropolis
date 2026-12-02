@@ -41,10 +41,13 @@ export interface WorldAuth {
   tenantSlug?: string;
   // Database session id for a human. Null for an NPC. Safe to serialize;
   // never a raw token or a token hash.
-  sessionId: string | null;
-  // Same session id, read by the access registry until it uses `sessionId`.
-  // Absent for an NPC, which is not registered.
-  authSessionId?: string;
+  authSessionId: string | null;
+  // Reserved by Colyseus: `reserveSeatFor` (@colyseus/core MatchMaker) adopts
+  // `authData.sessionId` as the room session id. Setting it would give every
+  // join of one login session the same room session id, so two clients collide
+  // in `room.clients`, `state.players` and the access registry, and the
+  // newest-wins takeover never fires for them.
+  sessionId?: never;
   isNpc: boolean;
   zonePrivacyVersion: number;
 }
@@ -271,7 +274,6 @@ async function authenticateUser(
     identity: verified.userId,
     tenantId: verified.tenantId,
     tenantSlug,
-    sessionId: verified.sessionId,
     authSessionId: verified.sessionId,
     isNpc: false,
     zonePrivacyVersion,
@@ -303,7 +305,7 @@ async function authenticateNpc(options: RoomOptions, prisma: PrismaClient): Prom
     identity: joinIdentity,
     tenantId: tenant.id,
     tenantSlug: tenant.slug,
-    sessionId: null,
+    authSessionId: null,
     isNpc: true,
     zonePrivacyVersion: ZONE_PRIVACY_PROTOCOL_VERSION,
   };

@@ -100,7 +100,7 @@ function makeRoom(): WorldRoom {
 function registerJoin(room: WorldRoom, identity: string): void {
   room.worldAccess.register('sid-1', {
     identity,
-    sessionId: 'db-session',
+    authSessionId: 'db-session',
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
     isNpc: false,
@@ -113,7 +113,7 @@ function makeClient(identity: string): CompletionClient {
     sessionId: 'sid-1',
     send: vi.fn(),
     view: { add() {}, remove() {}, has: () => false },
-    auth: { identity, sessionId: 'db-session', isNpc: false, zonePrivacyVersion: 1 },
+    auth: { identity, authSessionId: 'db-session', isNpc: false, zonePrivacyVersion: 1 },
   } as unknown as CompletionClient;
 }
 

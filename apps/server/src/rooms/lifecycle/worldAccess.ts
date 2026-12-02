@@ -28,7 +28,7 @@ export interface WorldAccessEntry {
   userId: string;
   tenantId: string;
   tenantSlug: string;
-  /** Database session id from `WorldAuth.sessionId`. Null fails closed. */
+  /** Database session id from `WorldAuth.authSessionId`. Null fails closed. */
   authSessionId: string | null;
   epoch: number;
   leaseUntil: number | null;
@@ -39,12 +39,8 @@ export type WorldAccessCheck = { ok: boolean; expiresAt: Date | null };
 
 export type WorldAccessDenial = 'session_revoked' | 'guest_expired' | 'not_member_of_tenant';
 
-/**
- * Database session id carried on `WorldAuth`. `sessionId` wins. The optional
- * bridge field is the same id for callers that have not moved yet.
- */
+/** Database session id carried on `WorldAuth`; empty or missing fails closed. */
 function sessionIdFromAuth(auth: WorldAuth): string | null {
-  if (typeof auth.sessionId === 'string' && auth.sessionId.length > 0) return auth.sessionId;
   if (typeof auth.authSessionId === 'string' && auth.authSessionId.length > 0) return auth.authSessionId;
   return null;
 }

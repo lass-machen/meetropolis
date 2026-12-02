@@ -168,7 +168,7 @@ function makeRoom(): { room: WorldRoom; players: Map<string, FakePlayer> } {
 function registerJoin(room: WorldRoom, sessionId: string, identity: string): void {
   room.worldAccess.register(sessionId, {
     identity,
-    sessionId: `db-${sessionId}`,
+    authSessionId: `db-${sessionId}`,
     tenantId: 'tenant-a',
     tenantSlug: 'auth-a',
     isNpc: false,

@@ -85,8 +85,7 @@ function makeRoom(
       identity: player.identity,
       tenantId,
       tenantSlug,
-      sessionId: sessionIds.get(sessionId) ?? null,
-      authSessionId: sessionIds.get(sessionId),
+      authSessionId: sessionIds.get(sessionId) ?? null,
       isNpc: false,
       zonePrivacyVersion: ZONE_PRIVACY_PROTOCOL_VERSION,
     });

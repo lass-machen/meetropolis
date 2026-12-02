@@ -114,7 +114,7 @@ async function join(options: RoomOptions): Promise<FakePlayer> {
   // are the double's own, the membership proof above stays active.
   room.worldAccess.register('sid-1', {
     identity: 'user-1',
-    sessionId: 'db-session',
+    authSessionId: 'db-session',
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
     isNpc: false,

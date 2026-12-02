@@ -11,7 +11,6 @@ export function memberAuth(tenant: unknown): WorldAuth {
     identity: `user-${signedIn}`,
     tenantId: `tenant-${typeof tenant === 'string' ? tenant : 'default'}`,
     tenantSlug: typeof tenant === 'string' ? tenant : undefined,
-    sessionId: `session-${signedIn}`,
     authSessionId: `session-${signedIn}`,
     isNpc: false,
     zonePrivacyVersion: 0,

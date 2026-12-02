@@ -33,7 +33,7 @@ import { WorldRoom } from '../WorldRoom.js';
 
 const verified = (tenantSlug?: string): WorldAuth => ({
   identity: 'user-1',
-  sessionId: 'db-session-1',
+  authSessionId: 'db-session-1',
   isNpc: false,
   zonePrivacyVersion: 1,
   ...(tenantSlug ? { tenantId: `tid-${tenantSlug}`, tenantSlug } : {}),

@@ -111,7 +111,7 @@ function registerJoin(room: WorldRoom, identity: string): void {
     identity,
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
-    sessionId: 'sess-1',
+    authSessionId: 'sess-1',
     isNpc: false,
     zonePrivacyVersion: 1,
   });
