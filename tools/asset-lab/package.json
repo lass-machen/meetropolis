@@ -22,7 +22,7 @@
     "phaser": "4.2.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "26.6.3",
     "@types/pngjs": "6.0.5",
     "eslint": "10.11.0",
