@@ -2,6 +2,26 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MainScene } from './scenes/MainScene';
 
+export function buildPhaserGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
+  return {
+    type: Phaser.AUTO,
+    parent,
+    pixelArt: true,
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+      parent,
+    },
+    scene: [BootScene, MainScene],
+    physics: {
+      default: 'arcade',
+      arcade: { debug: false },
+    },
+    // App never plays Phaser sounds; avoid an AudioContext per world build.
+    audio: { noAudio: true },
+  };
+}
+
 export function createPhaserGame(parent: HTMLElement) {
   const env = (import.meta as unknown as { env?: { VITE_DEBUG_LOGS?: string } }).env;
   const allowDebug = window.DEBUG_LOGS || env?.VITE_DEBUG_LOGS === 'true';
@@ -30,22 +50,7 @@ export function createPhaserGame(parent: HTMLElement) {
       }, 2000);
     } catch {}
   }
-  const config: Phaser.Types.Core.GameConfig = {
-    type: Phaser.AUTO,
-    parent,
-    pixelArt: true,
-    scale: {
-      mode: Phaser.Scale.RESIZE,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-      parent,
-    },
-    scene: [BootScene, MainScene],
-    physics: {
-      default: 'arcade',
-      arcade: { debug: false },
-    },
-  };
-  const game = new Phaser.Game(config);
+  const game = new Phaser.Game(buildPhaserGameConfig(parent));
 
   // Expose game globally for Tauri mini-mode refresh
   window.__PHASER_GAME__ = game;
