@@ -115,7 +115,7 @@ function makeClient(sessionId: string, tenantId: string): Client {
 function registerJoin(room: WorldRoom, sessionId: string, tenantId: string): void {
   room.worldAccess.register(sessionId, {
     identity: sessionId,
-    sessionId: `db-${sessionId}`,
+    authSessionId: `db-${sessionId}`,
     tenantId,
     tenantSlug: tenantId,
     isNpc: false,

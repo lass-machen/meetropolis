@@ -266,8 +266,7 @@ describe('room guest-expiry sweep', () => {
         identity: player.identity,
         tenantId: TENANT.id,
         tenantSlug: TENANT.slug,
-        sessionId: rowId ?? null,
-        authSessionId: rowId,
+        authSessionId: rowId ?? null,
         isNpc: false,
         zonePrivacyVersion: 1,
       });

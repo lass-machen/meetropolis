@@ -71,8 +71,7 @@ async function connectedRoom(users: Array<{ id: string; sessionId: string }>) {
       identity: client.identity,
       tenantId,
       tenantSlug,
-      sessionId: users[i]?.sessionId ?? null,
-      authSessionId: users[i]?.sessionId,
+      authSessionId: users[i]?.sessionId ?? null,
       isNpc: false,
       zonePrivacyVersion: 1,
     });

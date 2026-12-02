@@ -97,7 +97,6 @@ describe('authenticateWorldJoin: user identity binding', () => {
       identity: 'user-real',
       tenantId: 'tenant-1',
       tenantSlug: 'acme',
-      sessionId: 'db-session-1',
       authSessionId: 'db-session-1',
       isNpc: false,
       zonePrivacyVersion: MIN_ZONE_PRIVACY_CLIENT_VERSION,
@@ -183,7 +182,6 @@ describe('authenticateWorldJoin: user identity binding', () => {
       identity: 'guest-42',
       tenantId: 'tenant-acme',
       tenantSlug: 'acme',
-      sessionId: 'db-session-1',
       authSessionId: 'db-session-1',
       isNpc: false,
       zonePrivacyVersion: MIN_ZONE_PRIVACY_CLIENT_VERSION,
@@ -323,7 +321,7 @@ describe('authenticateWorldJoin: NPC identities', () => {
 
     expect(auth.identity).toBe('npc-bob');
     expect(auth.isNpc).toBe(true);
-    expect(auth.sessionId).toBeNull();
+    expect(auth.authSessionId).toBeNull();
     expect(validateTenantSessionFreshMock).not.toHaveBeenCalled();
   });
 
@@ -464,7 +462,7 @@ describe('authenticateWorldJoin: unresolvable tenant slug fails closed', () => {
 
 describe('isWorldAuth / requireWorldAuth', () => {
   it('accepts a well-formed WorldAuth value', () => {
-    expect(isWorldAuth({ identity: 'a', isNpc: false, zonePrivacyVersion: 1, sessionId: 'session-1' })).toBe(true);
+    expect(isWorldAuth({ identity: 'a', isNpc: false, zonePrivacyVersion: 1, authSessionId: 'session-1' })).toBe(true);
   });
 
   it('rejects malformed or missing values', () => {
@@ -475,7 +473,7 @@ describe('isWorldAuth / requireWorldAuth', () => {
   });
 
   it('requireWorldAuth returns the auth payload when present and valid', () => {
-    const client = { auth: { identity: 'user-1', isNpc: false, zonePrivacyVersion: 1, sessionId: 'session-1' } };
+    const client = { auth: { identity: 'user-1', isNpc: false, zonePrivacyVersion: 1, authSessionId: 'session-1' } };
     expect(requireWorldAuth(client)).toEqual(client.auth);
   });
 

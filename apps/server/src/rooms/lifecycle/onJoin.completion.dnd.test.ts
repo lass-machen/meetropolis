@@ -142,7 +142,7 @@ function makeRoom(): { room: WorldRoom; players: Map<string, FakePlayer> } {
 function registerJoin(room: WorldRoom, sessionId: string, identity: string): void {
   room.worldAccess.register(sessionId, {
     identity,
-    sessionId: 'db-session',
+    authSessionId: 'db-session',
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
     isNpc: false,
@@ -234,11 +234,17 @@ describe('completePendingJoin: cross-tenant mapId rejection', () => {
       send: vi.fn(),
       view: fakeView(),
       // WorldAuth attached by onAuth: the JWT-verified tenant is 'tenant-a'.
-      auth: { identity: 'user-b', sessionId: 'db-session', isNpc: false, zonePrivacyVersion: 1, tenantId: 'tenant-a' },
+      auth: {
+        identity: 'user-b',
+        authSessionId: 'db-session',
+        isNpc: false,
+        zonePrivacyVersion: 1,
+        tenantId: 'tenant-a',
+      },
     } as unknown as Client;
     room.worldAccess.register('sid-A', {
       identity: 'user-b',
-      sessionId: 'db-session',
+      authSessionId: 'db-session',
       tenantId: 'tenant-a',
       tenantSlug: 'auth-a',
       isNpc: false,

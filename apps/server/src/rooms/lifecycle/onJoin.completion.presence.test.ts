@@ -109,7 +109,7 @@ async function seededList(members: MemberRow[]): Promise<SeededMember[]> {
   // The onAuth entry the admit gate needs for this session.
   room.worldAccess.register('sid-1', {
     identity: 'user-1',
-    sessionId: 'db-session',
+    authSessionId: 'db-session',
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
     isNpc: false,

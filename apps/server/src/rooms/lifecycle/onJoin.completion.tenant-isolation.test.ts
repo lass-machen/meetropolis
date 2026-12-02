@@ -153,7 +153,7 @@ function makeRoom(): WorldRoom {
 function registerJoin(room: WorldRoom, sessionId: string): void {
   room.worldAccess.register(sessionId, {
     identity: 'user-a',
-    sessionId: `db-${sessionId}`,
+    authSessionId: `db-${sessionId}`,
     tenantId: 'tenant-a-id',
     tenantSlug: 'auth-a',
     isNpc: false,

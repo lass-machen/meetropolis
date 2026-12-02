@@ -121,7 +121,7 @@ function makeRoomAndClient(sessionId = 'sid-1'): {
   room.worldAccess = new WorldAccessRegistry(room);
   room.worldAccess.register(sessionId, {
     identity: 'user-1',
-    sessionId: 'db-session',
+    authSessionId: 'db-session',
     tenantId: 'tenant-1',
     tenantSlug: 'tenant-1',
     isNpc: false,
