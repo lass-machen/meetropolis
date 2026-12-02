@@ -33,8 +33,12 @@ export async function applyCameraDesired(args: ApplyCameraDesiredArgs): Promise<
   if (!room) {
     state.pending = enabled;
     if (enabled) {
+      if ((await ensureVideoPermissions()) === false) {
+        state.pending = false;
+        AVLogger.warn('track.cam.permission_denied');
+        throw new Error('Camera permission denied');
+      }
       AVLogger.info('track.cam.pending', { reason: 'no_room' });
-      await ensureVideoPermissions();
       try {
         await args.ensureConnected();
       } catch {}

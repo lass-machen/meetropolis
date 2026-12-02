@@ -138,9 +138,14 @@ export class ConnectionManager implements Disposable {
       await waitForRoomConnected(room, 20000);
       if (seq !== this._connectSeq) return;
 
-      // Publish any pending tracks
+      // Publish any pending tracks. Capture/permission failures must not
+      // tear down the just-established connection (ERROR + rethrow).
       if (!this.deps.dnd.enabled) {
-        await this.deps.trackManager.publishPendingTracks();
+        try {
+          await this.deps.trackManager.publishPendingTracks();
+        } catch (error) {
+          AVLogger.warn('manager.pending_publish_failed', { error: String(error) });
+        }
       }
 
       // Initial subscriptions

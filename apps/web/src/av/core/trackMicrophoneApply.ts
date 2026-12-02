@@ -46,8 +46,12 @@ export async function pendingMicrophoneWithoutRoom(args: MicApplyShared, enabled
   const state = args.state;
   state.pending = enabled;
   if (enabled) {
+    if ((await ensureAudioPermissions()) === false) {
+      state.pending = false;
+      AVLogger.warn('track.mic.permission_denied');
+      throw new Error('Microphone permission denied');
+    }
     AVLogger.info('track.mic.pending', { reason: 'no_room' });
-    await ensureAudioPermissions();
     try {
       await args.ensureConnected();
     } catch {}

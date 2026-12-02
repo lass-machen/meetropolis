@@ -135,10 +135,11 @@ function useAvHandlers(params: UseWorldEventHandlersParams) {
   );
 
   const handleToggleCam = useCallback(async () => {
+    if (!avRef.current) return;
     const enabled = !avState.cam;
     setAvState((s) => ({ ...s, cam: enabled }));
     try {
-      await avRef.current?.setCameraEnabled(enabled);
+      await avRef.current.setCameraEnabled(enabled);
     } catch (_e) {
       setAvState((s) => ({ ...s, cam: !enabled }));
       if (enabled) setCaptureError('av.cameraCaptureFailed');
