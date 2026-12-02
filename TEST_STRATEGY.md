@@ -659,4 +659,21 @@ This test strategy provides:
 4. **Coverage targets**: Measurable quality
 5. **E2E for UX**: Test core features end-to-end
 
-Questions or additions? Create issues or consult AGENTS.md.
+Questions or additions? Create issues or consult [AGENTS.md](AGENTS.md)
+and [docs/code-quality.md](docs/code-quality.md).
+
+## Contributor short version
+
+- **Unit tests** (`*.test.ts`, `*.test.tsx`) live next to the module they
+  test. New logic requires at least a baseline unit test. Regression bugs
+  require a test before the fix.
+- **Integration tests** (`*.integration.test.ts`) cover API + DB + Colyseus
+  together in the server workspace.
+- **E2E tests** (Playwright) live under `apps/web/e2e/`.
+
+Test runner: Vitest for unit and integration; Playwright for E2E.
+
+```bash
+npm -w @meetropolis/web run test
+npm -w @meetropolis/server run test
+```

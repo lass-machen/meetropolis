@@ -207,3 +207,46 @@ Server:
 
 If you change the public type surface in any of these, run the test suite
 and `node scripts/lint-stats.cjs` before opening a PR.
+
+## Closed-source module boundaries
+
+The OSS build exposes dynamic-import boundaries that resolve to `null`
+when the optional closed-source modules (Brand, Enterprise, Desktop) are
+absent. The app degrades gracefully.
+
+Server-side loaders:
+
+- `apps/server/src/tenancyLoader.ts`
+- `apps/server/src/billingLoader.ts`
+- `apps/server/src/adminLoader.ts`
+- `apps/server/src/emailLoader.ts`
+- `apps/server/src/telemetryLoader.ts`
+- `apps/server/src/transcriptionLoader.ts`
+
+Web-side loaders:
+
+- `apps/web/src/lib/enterpriseWebLoader.ts`
+- `apps/web/src/lib/brandLoader.ts`
+- `apps/web/src/lib/desktopLoader.ts`
+- `apps/web/src/lib/telemetryLoader.ts`
+- `apps/web/optional-submodules.ts`
+
+**Never bypass these loaders.** Do not add direct imports that assume a
+closed-source module is present. All feature checks must go through the
+loader return value (null-check pattern). This ensures the OSS build
+continues to work without the optional modules.
+
+Do not add `@tauri-apps` imports anywhere in `apps/web/`. Tauri-specific
+code belongs exclusively in the Desktop module, which is not part of
+this distribution.
+
+The machine-readable norm for these boundaries is the `sourceImports`
+section of [`compliance/policy.json`](compliance/policy.json): protected
+package roots, families and scopes, the only allowed loader imports and
+the pinned files. `scripts/license-gate.mjs` enforces it on source imports
+and on the dependency entries of every `package.json` and npm lockfile.
+Change the policy file, not this list; on any difference the policy wins.
+
+Optional submodule boundaries that use dynamic `import()` are also a
+type-unsafe edge; prefer the four patterns above rather than scattering
+`eslint-disable` comments at each call site.

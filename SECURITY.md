@@ -62,11 +62,19 @@ in our release notes.
 
 When contributing to this project, please:
 
-1. **Never commit secrets**: Use environment variables for sensitive data
-2. **Validate all inputs**: Especially on public-facing endpoints
-3. **Use parameterized queries**: Prevent SQL injection via Prisma
-4. **Keep dependencies updated**: Run `npm audit` regularly
-5. **Follow least privilege**: Request only necessary permissions
+1. **Never commit secrets**, credentials, or private keys. Use environment
+   variables for sensitive data.
+2. Use `.env.example` as the template. Variables that hold secrets must
+   appear there with a placeholder and a comment.
+3. `JWT_SECRET` and `API_TOKEN_PEPPER` are required at runtime and must be
+   cryptographically random (32+ characters) in production.
+4. Do not set `SMTP_TLS_REJECT_UNAUTHORIZED=false` in production.
+5. **Validate all inputs**: Especially on public-facing endpoints.
+6. **Use parameterized queries**: Prevent SQL injection via Prisma.
+7. **Keep dependencies updated**: Run `npm audit` regularly.
+8. **Follow least privilege**: Request only necessary permissions.
+
+See also the short reminder in [AGENTS.md](AGENTS.md#security).
 
 ## Known Security Considerations
 

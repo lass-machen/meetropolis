@@ -31,23 +31,62 @@ Feature requests are welcome! Please:
 
 ### Pull Requests
 
-1. **Fork the repository** and create your branch from `main`
-2. **Follow the code style** defined in `AGENTS.md`
-3. **Write tests** for new functionality
-4. **Update documentation** if needed
-5. **Ensure all tests pass** before submitting
+1. **Fork the repository** and create your branch from `main`.
+   Branch naming: `feature/<slug>`, `fix/<slug>`, `chore/<slug>`.
+2. **Follow the code style** in [AGENTS.md](AGENTS.md) and
+   [docs/code-quality.md](docs/code-quality.md).
+3. **Write tests** for new functionality.
+4. **Update documentation** if needed.
+5. **Ensure all tests pass** before submitting.
+6. Keep the PR focused on a single concern.
+7. Fill in all sections of the
+   [PR template](.github/PULL_REQUEST_TEMPLATE.md): summary, type of
+   change, affected components, test plan, licensing checklist.
+8. For UI or game changes, attach screenshots or a short screen recording.
+9. For env-var changes, document the new or modified variable in
+   `.env.example` and in the PR description.
+10. For new runtime dependencies, state the license and confirm it is
+    compatible with both AGPL-3.0 and MIT. GPL-only or AGPL-only deps need
+    maintainer agreement first.
+11. Run build, lint, typecheck and the relevant tests locally before
+    requesting review. CI (`.github/workflows/ci.yml`) runs on every push
+    and pull request against `main`, and its six jobs are required status
+    checks, so a red run blocks the merge either way.
+12. At least one maintainer review is required before merge.
 
-#### Branch Naming
+Report bugs and request features via GitHub Issues. Use the templates
+under [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/).
 
-- `feature/<slug>` - New features
-- `fix/<slug>` - Bug fixes
-- `chore/<slug>` - Maintenance tasks
+#### Commit messages
 
-#### Commit Messages
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
+`commitlint` enforces this via a Husky `commit-msg` hook.
 
-- Use the imperative mood ("Add feature" not "Added feature")
-- Keep commits focused on a single change
-- Reference issues when relevant (`Fix #123`)
+```
+<type>(<scope>): <subject>
+
+[optional body]
+[optional footer]
+```
+
+- Subject: **lower-case**, imperative mood, no trailing period.
+- Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `chore`, `test`, `ci`,
+  `build`, `style`.
+- Scope: workspace or area affected (`server`, `web`, `shared`, `build`,
+  `email`, `prisma`, etc.).
+- One concern per commit.
+- Do not use `--no-verify` to bypass the hook.
+
+Examples:
+
+```
+feat(web): add zone capacity badges to room list
+fix(server): handle missing livekit token on reconnect
+chore(build): pin node to 24.x in ci workflow
+refactor(shared): extract position types into geometry module
+```
+
+Every commit on a pull request must carry a DCO sign-off (see below).
 
 ## Development Setup
 
@@ -89,6 +128,46 @@ docker compose up --build
 npm run dev
 ```
 
+### Development commands
+
+Run from the repository root unless noted.
+
+```bash
+# Install
+npm install
+
+# Development
+npm run dev            # server + web concurrently (hot reload)
+npm run dev:server     # server only
+npm run dev:web        # web only
+
+# Build
+npm run build          # Vite (web) + tsc (server)
+npm run typecheck      # tsc --noEmit across all workspaces
+
+# Lint pipeline (ESLint + budget gate + lint-stats regression)
+npm run lint
+npm run lint:fix       # auto-fix where possible
+
+# Format
+npm run format         # Prettier write
+npm run format:check   # Prettier check (no write)
+
+# Tests
+npm -w @meetropolis/web run test
+npm -w @meetropolis/server run test
+
+# Database (Prisma)
+npm run generate
+npm run prisma:migrate
+
+# Self-host stack
+docker compose up --build
+```
+
+Before opening a pull request, at minimum run `npm run lint`,
+`npm run typecheck`, and the relevant workspace test suite.
+
 ### Project Structure
 
 ```
@@ -98,6 +177,8 @@ apps/
 packages/
   shared/     # Shared types and utilities
 ```
+
+Full tree: [README.md](README.md#repo-structure).
 
 ### Running Tests
 
@@ -132,7 +213,9 @@ npm -w @meetropolis/server run test
 
 ## Quality Standards
 
-Please read `AGENTS.md` for detailed quality guidelines. Key points:
+Please read [AGENTS.md](AGENTS.md) for the short checklist and LoC budgets,
+and [docs/code-quality.md](docs/code-quality.md) for detailed quality
+guidelines. Key points:
 
 - **File size limits**: React/TS files ≤ 400 LoC (target), ≤ 600 LoC (absolute max)
 - **Function size**: ≤ 50 LoC (target), ≤ 80 LoC (absolute max)
@@ -146,6 +229,8 @@ Please read `AGENTS.md` for detailed quality guidelines. Key points:
 - **State management**: Zustand for global state
 - **Communication**: Colyseus for realtime, LiveKit for AV
 - **UI/Game separation**: React and Phaser communicate via bridge events
+
+See [docs/code-quality.md](docs/code-quality.md) for the full layer rules.
 
 ## Review Process
 

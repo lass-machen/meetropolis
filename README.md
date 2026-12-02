@@ -266,24 +266,28 @@ npm run dev
 ```
 meetropolis/
 ├── apps/
-│   ├── server/              # Express + Colyseus + Prisma
+│   ├── server/              # Express + Colyseus + Prisma  (AGPL-3.0)
 │   │   └── prisma/          # schema + migrations
-│   ├── web/                 # React + Vite + Phaser + i18next
+│   ├── web/                 # React + Vite + Phaser + i18next  (MIT)
 │   │   └── src/locales/     # i18n catalog (en, de)
 │   ├── npc-service/         # NPC automation service
 │   └── loadtest/            # Load-testing harness
 ├── packages/
-│   └── shared/              # Shared types and utilities
+│   └── shared/              # Shared types and utilities  (MIT)
 ├── scripts/
 │   ├── enforce-budgets.js   # LoC budget gate (runs via npm run lint)
 │   └── lint-stats.cjs       # ESLint warning regression gate
-├── docs/                    # Extended docs
-├── AGENTS.md                # Dev guidelines and quality budgets
-├── LIBRARY_BOUNDARIES.md    # Type-boundary patterns for unsafe library edges
+├── docs/                    # Extended docs (incl. code-quality.md)
+├── AGENTS.md                # Short contributor guide and LoC budgets
+├── CLAUDE.md                # Symlink to AGENTS.md
+├── CONTRIBUTING.md          # Contribution process, DCO, licensing grant
+├── LIBRARY_BOUNDARIES.md    # Type-boundary patterns and closed-source loaders
 ├── TEST_STRATEGY.md         # Testing approach and coverage expectations
+├── tsconfig.base.json       # TypeScript base config (strict)
 ├── lint-stats.json          # Tracked lint warning baseline (committed)
 ├── eslint.config.mjs        # ESLint flat config
 ├── commitlint.config.mjs    # Conventional commits enforcement
+├── .budgetignore            # Documented exceptions to LoC budgets
 ├── compose.yaml             # Self-host stack (Postgres + server + web + LiveKit)
 └── .env.example             # All available environment variables
 ```
@@ -391,10 +395,10 @@ Commit the updated `lint-stats.json` alongside your change.
 ### LoC budget enforcement
 
 `scripts/enforce-budgets.js` enforces file-size limits defined in
-[AGENTS.md](AGENTS.md):
+[AGENTS.md](AGENTS.md#loc-budgets):
 
 - React/TS/server files: target <= 400 LoC, hard limit 600 LoC
-- Phaser scene files: target <= 300 LoC, hard limit 450 LoC (with documented exceptions)
+- Phaser scene files: target <= 300 LoC, hard limit 800 LoC (with documented exceptions)
 - Utility modules: target <= 300 LoC, hard limit 450 LoC
 
 Files exceeding the hard limit block the lint step. Refactor before merging.
@@ -827,10 +831,11 @@ require dedicated blocks:
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) before opening a PR. It covers architecture
-rules, quality budgets, naming conventions, commit workflow and PR
-expectations. Most of these are enforced by tooling (Husky, commitlint,
-ESLint, budget scripts).
+Read [AGENTS.md](AGENTS.md) before opening a PR for the short checklist and
+LoC budgets. Detailed quality rules are in
+[docs/code-quality.md](docs/code-quality.md); commit and PR process in
+[CONTRIBUTING.md](CONTRIBUTING.md). Most of these are enforced by tooling
+(Husky, commitlint, ESLint, budget scripts).
 
 Also read:
 
