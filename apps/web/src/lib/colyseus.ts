@@ -143,6 +143,21 @@ async function awaitInitialStateSync(room: Room<WorldRoomState>): Promise<void> 
   });
 }
 
+/**
+ * Leaves a joined room that never became usable. Consented, so the server
+ * frees the seat and the SDK does not reconnect it behind the next join.
+ */
+async function leaveUnusableRoom(room: Room<WorldRoomState>): Promise<void> {
+  try {
+    room.reconnection.enabled = false;
+    await room.leave(true);
+  } catch (error) {
+    logger.warn('[Colyseus] Failed to leave a room without initial state', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export async function joinWorld(
   serverUrl: string,
   identity?: string,
@@ -186,6 +201,12 @@ export async function joinWorld(
     joinSeedProtocol: JOIN_SEED_PROTOCOL_VERSION,
   });
 
-  await awaitInitialStateSync(room);
+  try {
+    await awaitInitialStateSync(room);
+  } catch (error) {
+    // Not awaited: on a dead socket the leave only settles once it closes.
+    void leaveUnusableRoom(room);
+    throw error;
+  }
   return room;
 }
