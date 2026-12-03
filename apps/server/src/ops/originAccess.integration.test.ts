@@ -30,6 +30,11 @@ const MATCHMAKE_PATH = '/matchmake/joinOrCreate/world';
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 20_000;
 const PORT_PROBE_MS = 5_000;
+const KILL_GRACE_MS = 5_000;
+// startServer: up to two assertPortFree probes plus waitForListeningOrExit
+const START_BUDGET_MS = START_TIMEOUT_MS + 2 * PORT_PROBE_MS;
+// stopServer: stopChild plus assertPortFree
+const STOP_BUDGET_MS = STOP_TIMEOUT_MS + KILL_GRACE_MS + PORT_PROBE_MS;
 
 /** The web client origin a deployment allows. */
 const WEB_ORIGIN = 'https://app.example';
@@ -65,6 +70,7 @@ describe('origin access', { timeout: 180_000 }, () => {
   let production: RunningServer;
   let withoutAllowlistPort: number;
 
+  // hooks do not inherit the describe timeout; they get the file's own start/stop budgets.
   beforeAll(async () => {
     // All listeners of this file get a port of their own: they run at the
     // same time, so the ports are reserved together and read back.
@@ -84,12 +90,11 @@ describe('origin access', { timeout: 180_000 }, () => {
       metrics: true,
       metricsPort: ports[3],
     });
-  });
+  }, 2 * START_BUDGET_MS);
 
   afterAll(async () => {
-    await stopServer(development);
-    await stopServer(production);
-  });
+    await Promise.all([stopServer(development), stopServer(production)]);
+  }, STOP_BUDGET_MS);
 
   it('refuses a foreign origin on an express route in development', async () => {
     const result = await probe('GET', publicUrl(development, READY_PATH), { origin: FOREIGN_ORIGIN });
@@ -513,7 +518,7 @@ async function stopChild(child: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
-      const exitTimer = setTimeout(resolve, 5_000);
+      const exitTimer = setTimeout(resolve, KILL_GRACE_MS);
       if (typeof exitTimer.unref === 'function') exitTimer.unref();
       child.once('exit', () => {
         clearTimeout(exitTimer);

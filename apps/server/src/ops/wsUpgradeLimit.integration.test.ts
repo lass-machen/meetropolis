@@ -28,6 +28,7 @@ const READY_PATH = '/healthz';
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 20_000;
 const PORT_PROBE_MS = 5_000;
+const KILL_GRACE_MS = 5_000;
 const CLOSE_GRACE_MS = 250;
 
 /** The origin every upgrade of this file carries; the server allows it. */
@@ -57,11 +58,9 @@ interface ServerOptions {
 const children: ChildProcess[] = [];
 
 afterEach(async () => {
-  while (children.length > 0) {
-    const child = children.pop();
-    if (child) await stopChild(child);
-  }
-});
+  const stopping = children.splice(0).map((child) => stopChild(child));
+  await Promise.all(stopping);
+}, STOP_TIMEOUT_MS + KILL_GRACE_MS);
 
 describe('websocket upgrade limit', { timeout: 180_000 }, () => {
   it('refuses the upgrade that exceeds the budget', async () => {
@@ -318,7 +317,7 @@ function stopChild(child: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
-      const exitTimer = setTimeout(resolve, 5_000);
+      const exitTimer = setTimeout(resolve, KILL_GRACE_MS);
       if (typeof exitTimer.unref === 'function') exitTimer.unref();
       child.once('exit', () => {
         clearTimeout(exitTimer);
