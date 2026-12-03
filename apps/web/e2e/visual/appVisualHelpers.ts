@@ -42,11 +42,17 @@ export async function openMapEditor(page: Page): Promise<void> {
   await expect(page.locator('input[type="color"]')).toBeVisible();
 }
 
-/** The organization settings of the tenant (the building entry of the menu). */
+/**
+ * The organization settings of the tenant (the building entry of the menu).
+ * The modal loads tenant and members when it opens, so the helper waits until
+ * the loading placeholder is gone; otherwise the members list can arrive after
+ * a caller measured the dialog.
+ */
 export async function openTenantSettings(page: Page): Promise<void> {
   await openTopRightMenu(page);
   await page.locator('div[role="menu"] button[role="menuitem"]:has(svg.lucide-building-2)').click();
   await expect(page.locator('.sys-modal')).toBeVisible();
+  await expect(page.locator('.sys-modal [aria-busy="true"]')).toHaveCount(0);
 }
 
 /**

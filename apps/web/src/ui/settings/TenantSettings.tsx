@@ -47,7 +47,9 @@ export function TenantSettings({
 
   if (loading) {
     return (
-      <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-subtle, #888)' }}>{t('tenant.loading')}</div>
+      <div role="status" aria-busy="true" style={{ padding: 40, textAlign: 'center', color: 'var(--fg-subtle, #888)' }}>
+        {t('tenant.loading')}
+      </div>
     );
   }
 
