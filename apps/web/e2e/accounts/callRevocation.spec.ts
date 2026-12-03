@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { test, expect } from '../fixtures';
-import { MeetropolisApi, createApiRequest } from '../support/api';
+import { MeetropolisApi, createApiRequest, renewApiRequest } from '../support/api';
 
 // Browser globals this spec installs: the livekit-client UMD bundle and the bare call handle.
 declare global {
@@ -151,6 +151,7 @@ test.describe('AV calls end with the tenant access', () => {
     // alone holds the identity. The token stays valid; the login session remains.
     await memberApp.close();
 
+    let ownerNow: APIRequestContext | undefined;
     const page = await browser.newPage();
     try {
       const sockets = await joinCall(page, token, livekitUrl);
@@ -158,7 +159,8 @@ test.describe('AV calls end with the tenant access', () => {
       const livekitRoom = `${tenant.slug}:world`;
       await expect.poll(() => participantIdentities(service, livekitRoom), { timeout: 30_000 }).toContain(member.id);
 
-      const removal = await ownerRequest.delete(`${stack.apiUrl}/users/${member.id}`);
+      ownerNow = await renewApiRequest(playwright.request, ownerRequest, stack.apiUrl, tenant.slug);
+      const removal = await ownerNow.delete(`${stack.apiUrl}/users/${member.id}`);
       expect(removal.status()).toBe(200);
 
       await expect
@@ -170,6 +172,7 @@ test.describe('AV calls end with the tenant access', () => {
       expect(sockets.filter((url) => !url.startsWith(livekitUrl))).toEqual([]);
     } finally {
       await page.close();
+      await ownerNow?.dispose();
       await ownerRequest.dispose();
       await memberRequest.dispose();
     }

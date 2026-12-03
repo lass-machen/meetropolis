@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import type { BrowserContext, TestInfo } from '@playwright/test';
+import type { APIRequestContext, BrowserContext, TestInfo } from '@playwright/test';
 import type { Client } from 'pg';
 
 import { test as base } from '../fixtures';
@@ -19,10 +19,18 @@ const VISUAL_ACTOR_EMAIL_PREFIX = 'p0-visual-';
 const VISUAL_ACTOR_EMAIL_DOMAIN = 'meetropolis.test';
 const DEFAULT_TENANT_SLUG = 'default';
 
+/** State of the logout of the seeded owner, for the cleanup attachment. */
+export type OwnerLogoutReport = {
+  status: number | null;
+  ok: boolean;
+  error: string | null;
+};
+
 export type VisualActor = {
   user: TestUser;
   tenantSlug: string;
   email: string;
+  ownerLogout: OwnerLogoutReport;
 };
 
 export type VisualActorOptions = {
@@ -87,6 +95,8 @@ export const test = base.extend<VisualActorOptions & VisualActorFixtures>({
     let provisioningStarted = false;
     let testError: unknown;
     const teardownErrors: Error[] = [];
+    let ownerLogout: OwnerLogoutReport = { status: null, ok: false, error: null };
+    let ownerSessionEnded = false;
 
     try {
       await assertNamespaceFree(db, { email, tenantId });
@@ -115,6 +125,17 @@ export const test = base.extend<VisualActorOptions & VisualActorFixtures>({
       });
       actorUserId = user.userId;
 
+      // The session of the seeded owner ends here (or in the finally block
+      // when the setup failed before):
+      // POST /auth/logout revokes exactly the one session of the token it
+      // gets (server auth.signin.ts:299-313 -> Session by tokenHash), never
+      // the other sessions of that account. A non-ok answer or a transport
+      // error is a teardown error - a session that outlives the test must not
+      // pass unnoticed. Logout runs before the test body so it does not reuse a
+      // keep-alive socket the server already closed after idle.
+      ownerLogout = await endOwnerSession(ownerRequest, teardownErrors);
+      ownerSessionEnded = true;
+
       // The login runs in the context of the test, so it carries the locale,
       // the time zone and the viewport of the visual project.
       await context.setExtraHTTPHeaders({ 'x-tenant': tenantSlug });
@@ -123,34 +144,13 @@ export const test = base.extend<VisualActorOptions & VisualActorFixtures>({
 
       if (completeOnboarding) await completeOnboardingRequest(context, stack);
 
-      await provide({ user, tenantSlug, email });
+      await provide({ user, tenantSlug, email, ownerLogout });
     } catch (error) {
       testError = error;
     } finally {
       await page.close().catch(() => undefined);
 
-      // The session of the seeded owner ends here and nowhere else:
-      // POST /auth/logout revokes exactly the one session of the token it
-      // gets (server auth.signin.ts:299-313 -> Session by tokenHash), never
-      // the other sessions of that account. A non-ok answer or a transport
-      // error is a teardown error - a session that outlives the test must not
-      // pass unnoticed.
-      let ownerLogout: OwnerLogoutReport = { status: null, ok: false, error: null };
-      try {
-        const response = await ownerRequest.post('/auth/logout');
-        ownerLogout = { status: response.status(), ok: response.ok(), error: null };
-        if (!response.ok()) {
-          teardownErrors.push(new Error(`Owner-Logout: HTTP ${response.status()}.`));
-        }
-      } catch (error) {
-        ownerLogout = { status: null, ok: false, error: transportErrorName(error) };
-        teardownErrors.push(new Error(`Owner-Logout: ${transportErrorName(error)}`));
-      }
-      try {
-        await ownerRequest.dispose();
-      } catch (error) {
-        teardownErrors.push(new Error(`Owner-Request-Context: ${transportErrorName(error)}`));
-      }
+      if (!ownerSessionEnded) ownerLogout = await endOwnerSession(ownerRequest, teardownErrors);
 
       // The cleanup of the own actor runs in any case, also when the logout
       // failed above.
@@ -264,12 +264,32 @@ type CleanupReport = {
   errors: string[];
 };
 
-/** State of the logout of the seeded owner, for the cleanup attachment. */
-type OwnerLogoutReport = {
-  status: number | null;
-  ok: boolean;
-  error: string | null;
-};
+/**
+ * Ends the seeded owner's API session and disposes its request context.
+ * Failures become teardown errors; the report never carries request logs.
+ */
+export async function endOwnerSession(
+  ownerRequest: Pick<APIRequestContext, 'post' | 'dispose'>,
+  teardownErrors: Error[],
+): Promise<OwnerLogoutReport> {
+  let ownerLogout: OwnerLogoutReport = { status: null, ok: false, error: null };
+  try {
+    const response = await ownerRequest.post('/auth/logout');
+    ownerLogout = { status: response.status(), ok: response.ok(), error: null };
+    if (!response.ok()) {
+      teardownErrors.push(new Error(`Owner-Logout: HTTP ${response.status()}.`));
+    }
+  } catch (error) {
+    ownerLogout = { status: null, ok: false, error: transportErrorName(error) };
+    teardownErrors.push(new Error(`Owner-Logout: ${transportErrorName(error)}`));
+  }
+  try {
+    await ownerRequest.dispose();
+  } catch (error) {
+    teardownErrors.push(new Error(`Owner-Request-Context: ${transportErrorName(error)}`));
+  }
+  return ownerLogout;
+}
 
 /**
  * Deletes only the rows of this actor: the children are addressed by the
@@ -372,11 +392,14 @@ async function cleanupVisualActor(
 
 /**
  * A transport error of Playwright can carry request logs and headers, so only
- * the fixed context and the name of the error reach the report and the
- * aggregate error - never the message of the error.
+ * a stable errno code (when present) or the error name reaches the report -
+ * never the full message with cookies or tokens.
  */
 function transportErrorName(error: unknown): string {
-  return error instanceof Error ? error.name : 'UnknownError';
+  if (!(error instanceof Error)) return 'UnknownError';
+  const code = (error.message.split('\n')[0] ?? '').match(/\b(E[A-Z0-9_]{2,})\b/);
+  if (code?.[1]) return code[1];
+  return error.name || 'UnknownError';
 }
 
 /**

@@ -5,7 +5,7 @@ import type { APIRequest, APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import type { TestStackEnv } from '../fixtures';
 import { getSeedTenant } from '../fixtures/helpers';
-import { MeetropolisApi, createApiRequest } from '../support/api';
+import { MeetropolisApi, createApiRequest, renewApiRequest } from '../support/api';
 import type { TenantSeed } from '../support/api';
 import type { Client } from 'pg';
 import type { SeedData } from '../support/api';
@@ -219,20 +219,22 @@ test.describe('invitations end to end', () => {
   test('a revoked invitation is gone', async ({ browser, playwright, stack, seed, mailpit }) => {
     const tenant = getSeedTenant(seed);
     const { api: ownerApi, request: ownerRequest } = await loginOwner(playwright, stack, tenant);
+    let ownerNow: APIRequestContext | undefined;
     try {
       const email = uniqueEmail();
       await ownerApi.invite(email, 'member');
       const mail = await mailpit.waitForMail({ to: email, linkPattern: /invite=/ });
       const link = inviteLinkFromMail(mailpit.extractLinks(mail));
 
-      const listRes = await ownerRequest.get(`${stack.apiUrl}/invites`);
+      ownerNow = await renewApiRequest(playwright.request, ownerRequest, stack.apiUrl, tenant.slug);
+      const listRes = await ownerNow.get(`${stack.apiUrl}/invites`);
       if (!listRes.ok()) throw new Error(`GET /invites: HTTP ${listRes.status()}.`);
       const entries = (await listRes.json()) as Array<{ id?: unknown; email?: unknown }>;
       const entry = entries.find(
         (candidate) => typeof candidate.email === 'string' && candidate.email.toLowerCase() === email,
       );
       if (!entry || typeof entry.id !== 'string') throw new Error('GET /invites does not contain the invitation.');
-      const removal = await ownerRequest.delete(`${stack.apiUrl}/invites/${encodeURIComponent(entry.id)}`);
+      const removal = await ownerNow.delete(`${stack.apiUrl}/invites/${encodeURIComponent(entry.id)}`);
       expect(removal.status()).toBe(200);
 
       const context = await browser.newContext({ baseURL: stack.baseUrl, locale: 'de-DE' });
@@ -246,6 +248,7 @@ test.describe('invitations end to end', () => {
         await context.close();
       }
     } finally {
+      await ownerNow?.dispose();
       await ownerRequest.dispose();
     }
   });
