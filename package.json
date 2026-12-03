@@ -57,7 +57,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ip-address": "^10.7.2",
-    "ws": "^8.21.0",
+    "ws": "^8.23.0",
     "@hono/node-server": "^1.19.14",
     "@prisma/dev": {
       "@hono/node-server": "^1.19.14"
