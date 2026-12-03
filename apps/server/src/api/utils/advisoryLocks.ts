@@ -5,6 +5,14 @@ async function acquireAdvisoryLock(tx: MapDb, key: string): Promise<void> {
   await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS locked`);
 }
 
+export function mapAdvisoryLockKey(mapId: string): string {
+  return `meetropolis:map:${mapId}`;
+}
+
+export function packAdvisoryLockKey(packUuid: string): string {
+  return `meetropolis:asset-pack:${packUuid}`;
+}
+
 /**
  * Global advisory-lock order:
  *
@@ -16,7 +24,7 @@ async function acquireAdvisoryLock(tx: MapDb, key: string): Promise<void> {
  * without introducing a lock-order cycle.
  */
 export async function acquireMapAdvisoryLock(tx: MapDb, mapId: string): Promise<void> {
-  await acquireAdvisoryLock(tx, `meetropolis:map:${mapId}`);
+  await acquireAdvisoryLock(tx, mapAdvisoryLockKey(mapId));
 }
 
 export async function acquireMapAdvisoryLocks(tx: MapDb, mapIds: Iterable<string>): Promise<void> {
@@ -31,7 +39,7 @@ export async function acquireMapAdvisoryLocks(tx: MapDb, mapIds: Iterable<string
  * reference-aware garbage collection remain the more sustainable design.
  */
 export async function acquirePackAdvisoryLock(tx: MapDb, packUuid: string): Promise<void> {
-  await acquireAdvisoryLock(tx, `meetropolis:asset-pack:${packUuid}`);
+  await acquireAdvisoryLock(tx, packAdvisoryLockKey(packUuid));
 }
 
 export async function acquirePackAdvisoryLocks(tx: MapDb, packUuids: Iterable<string>): Promise<void> {

@@ -6,7 +6,8 @@ import JSZip from 'jszip';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHttpFixture } from '../../../test/fixtures/httpFixture.js';
-import { acquirePackAdvisoryLock } from '../utils/advisoryLocks.js';
+import { countAdvisoryLockWaiters } from '../../../test/fixtures/advisoryLockWaiters.js';
+import { acquirePackAdvisoryLock, packAdvisoryLockKey } from '../utils/advisoryLocks.js';
 import { errorHandler } from '../errorHandler.js';
 import { registerAssetPackRoutes } from './assetPacks.js';
 
@@ -121,15 +122,9 @@ function fileOfUrl(url: string): string {
   return path.join(packsDir, ...url.replace(/^\/packs\//, '').split('/'));
 }
 
-async function waitingAdvisoryLocks(): Promise<number> {
-  const rows = await fixture.prisma.$queryRaw<Array<{ waiting: bigint }>>`
-    SELECT count(*) AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
-  return Number(rows[0]?.waiting ?? 0);
-}
-
-async function untilWaiting(count: number): Promise<void> {
+async function untilWaiting(key: string, count: number): Promise<void> {
   const deadline = Date.now() + 15_000;
-  while ((await waitingAdvisoryLocks()) < count) {
+  while ((await countAdvisoryLockWaiters(fixture.prisma, key)) < count) {
     if (Date.now() > deadline) throw new Error(`fewer than ${count} writers queued on the pack lock`);
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -161,7 +156,7 @@ async function queueBehindPackLock<T>(uuid: string, writers: Array<() => Promise
   try {
     for (const [index, writer] of writers.entries()) {
       results.push(writer());
-      await untilWaiting(index + 1);
+      await untilWaiting(packAdvisoryLockKey(uuid), index + 1);
     }
   } finally {
     release();
