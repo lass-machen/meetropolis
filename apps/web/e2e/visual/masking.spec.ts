@@ -105,7 +105,9 @@ async function assertSnapshotStyleScope(
 
 /**
  * Two consecutive captures of the same unchanged surface can still differ by
- * one intensity level where a translucent layer is composited. Capture until
+ * one intensity level where a translucent layer is composited. The caller pauses
+ * the game loop first (pauseWorldLoop), so the capture only waits for the
+ * compositor, not for a still frame of the world. Capture until
  * two consecutive captures are byte-identical, the way toHaveScreenshot
  * settles a page, bounded by the configured expect timeout. A surface that
  * never settles keeps the case red. The comparison after it stays byte-exact.
@@ -128,6 +130,36 @@ async function stableScreenshot(label: string, capture: () => Promise<Buffer>): 
   return stable;
 }
 
+/**
+ * The snapshot stylesheet hides the world canvas, but the surfaces above it are
+ * translucent, and the game loop keeps drawing a new frame on every tick. Under
+ * load every capture then meets another frame and no two captures match. The
+ * loop is paused through the game handle the app exposes, so the page is
+ * really still while it is captured. Returns whether the loop ran before, so
+ * the caller resumes only what it paused.
+ */
+async function pauseWorldLoop(page: Page): Promise<boolean> {
+  const wasRunning = await page.evaluate(() => {
+    const game = (window as unknown as { __PHASER_GAME__?: { isPaused: boolean; pause: () => void } }).__PHASER_GAME__;
+    if (!game) throw new Error('The world game handle is missing, the capture cannot be frozen.');
+    const running = !game.isPaused;
+    game.pause();
+    if (!game.isPaused) throw new Error('The world game loop did not pause.');
+    return running;
+  });
+  // Let the last frame of the loop reach the screen before the first capture.
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+  return wasRunning;
+}
+
+async function resumeWorldLoop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { __PHASER_GAME__?: { resume: () => void } }).__PHASER_GAME__?.resume();
+  });
+}
+
 async function compareSurfaceWithReferenceStyle(
   page: Page,
   testInfo: TestInfo,
@@ -135,58 +167,63 @@ async function compareSurfaceWithReferenceStyle(
   kept: Locator[],
 ): Promise<void> {
   await prepareSurface(page);
-
-  const visibleCanvas = page.locator('canvas:visible').first();
-  await expect(visibleCanvas).toBeVisible();
-  const canvas = await visibleCanvas.elementHandle();
-  if (!canvas) {
-    throw new Error('The visible world canvas could not be captured.');
-  }
+  const resumeLoop = await pauseWorldLoop(page);
 
   try {
-    const box = await uniqueTargetBox(target);
-    const clip: Box = { x: box.x, y: box.y, width: box.width, height: box.height };
-    expect(await handleVisibility(canvas)).toBe('visible');
-
-    const referenceStyle = await readSnapshotStyle();
-    const reference = await stableScreenshot('reference', () =>
-      page.screenshot({
-        animations: 'disabled',
-        caret: 'hide',
-        fullPage: false,
-        clip,
-        style: referenceStyle,
-      }),
-    );
-
-    expect(await handleVisibility(canvas)).toBe('visible');
-    await assertTargetUnchanged(target, box);
-
-    const { maxDiffPixelRatio: _tolerance, stylePath, ...options } = surfaceScreenshotOptions();
-    const actualStyle = stylePath ? await readFile(path.resolve(testInfo.config.rootDir, stylePath), 'utf8') : null;
-    const actual = await stableScreenshot('actual', () =>
-      page.screenshot({
-        ...options,
-        fullPage: false,
-        clip,
-        ...(actualStyle !== null ? { style: actualStyle } : {}),
-      }),
-    );
-
-    expect(await handleVisibility(canvas)).toBe('visible');
-    await assertTargetUnchanged(target, box);
-
-    const identical = reference.equals(actual);
-    if (!identical) {
-      await testInfo.attach('masking-reference.png', { body: reference, contentType: 'image/png' });
-      await testInfo.attach('masking-actual.png', { body: actual, contentType: 'image/png' });
+    const visibleCanvas = page.locator('canvas:visible').first();
+    await expect(visibleCanvas).toBeVisible();
+    const canvas = await visibleCanvas.elementHandle();
+    if (!canvas) {
+      throw new Error('The visible world canvas could not be captured.');
     }
-    expect(identical).toBe(true);
 
-    await assertSnapshotStyleScope(page, canvas, [target, ...kept]);
-    expect(await handleVisibility(canvas)).toBe('visible');
+    try {
+      const box = await uniqueTargetBox(target);
+      const clip: Box = { x: box.x, y: box.y, width: box.width, height: box.height };
+      expect(await handleVisibility(canvas)).toBe('visible');
+
+      const referenceStyle = await readSnapshotStyle();
+      const reference = await stableScreenshot('reference', () =>
+        page.screenshot({
+          animations: 'disabled',
+          caret: 'hide',
+          fullPage: false,
+          clip,
+          style: referenceStyle,
+        }),
+      );
+
+      expect(await handleVisibility(canvas)).toBe('visible');
+      await assertTargetUnchanged(target, box);
+
+      const { maxDiffPixelRatio: _tolerance, stylePath, ...options } = surfaceScreenshotOptions();
+      const actualStyle = stylePath ? await readFile(path.resolve(testInfo.config.rootDir, stylePath), 'utf8') : null;
+      const actual = await stableScreenshot('actual', () =>
+        page.screenshot({
+          ...options,
+          fullPage: false,
+          clip,
+          ...(actualStyle !== null ? { style: actualStyle } : {}),
+        }),
+      );
+
+      expect(await handleVisibility(canvas)).toBe('visible');
+      await assertTargetUnchanged(target, box);
+
+      const identical = reference.equals(actual);
+      if (!identical) {
+        await testInfo.attach('masking-reference.png', { body: reference, contentType: 'image/png' });
+        await testInfo.attach('masking-actual.png', { body: actual, contentType: 'image/png' });
+      }
+      expect(identical).toBe(true);
+
+      await assertSnapshotStyleScope(page, canvas, [target, ...kept]);
+      expect(await handleVisibility(canvas)).toBe('visible');
+    } finally {
+      await canvas.dispose();
+    }
   } finally {
-    await canvas.dispose();
+    if (resumeLoop) await resumeWorldLoop(page);
   }
 }
 
