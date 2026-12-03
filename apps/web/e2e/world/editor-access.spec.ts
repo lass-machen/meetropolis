@@ -37,7 +37,7 @@ import JSZip from 'jszip';
 import type { APIRequestContext, APIResponse, Page, TestInfo } from '@playwright/test';
 
 import { expect, test } from '../fixtures';
-import { MeetropolisApi, createApiRequest } from '../support/api';
+import { MeetropolisApi, createApiRequest, renewApiRequest } from '../support/api';
 import type { SeedData, TestUser } from '../support/api';
 import { completeSeedOnboarding, getSeedTenant, passwordFor } from '../fixtures/helpers';
 
@@ -587,6 +587,8 @@ test('member cannot change editor state or objects', async ({ loginAs, playwrigh
   const ownerRequest = await createApiRequest(playwright.request, stack.apiUrl, tenantSlug);
   const operatorRequest = await createApiRequest(playwright.request, stack.apiUrl, 'default');
   let packId: number | undefined;
+  let ownerNow: APIRequestContext | undefined;
+  let operatorNow: APIRequestContext | undefined;
   let failure: Error | undefined;
   try {
     const operatorApi = new MeetropolisApi(operatorRequest, stack.apiUrl, 'default');
@@ -595,8 +597,10 @@ test('member cannot change editor state or objects', async ({ loginAs, playwrigh
     await ownerApi.login(owner.email, passwordFor(owner));
     const pack = await uploadPrefixedPack(operatorRequest, stack.apiUrl, repoRoot(testInfo), marker);
     packId = pack.packId;
-    await withUnchangedMap(ownerRequest, stack.apiUrl, mapId, async () => {
-      const session = await loginAs(member);
+    const session = await loginAs(member);
+    ownerNow = await renewApiRequest(playwright.request, ownerRequest, stack.apiUrl, tenantSlug);
+    operatorNow = await renewApiRequest(playwright.request, operatorRequest, stack.apiUrl, 'default');
+    await withUnchangedMap(ownerNow, stack.apiUrl, mapId, async () => {
       const response = await session.context.request.put(
         `${stack.apiUrl}/maps/${encodeURIComponent(mapId)}/editor-state`,
         {
@@ -618,13 +622,22 @@ test('member cannot change editor state or objects', async ({ loginAs, playwrigh
       );
       await expectStatus(response, 403, 'forbidden - admin required');
       await expectEditorMenuHidden(session.page);
-      await expectMemberObjectWritesDenied(session.context.request, ownerRequest, stack.apiUrl, mapId, pack);
+      await expectMemberObjectWritesDenied(
+        session.context.request,
+        ownerNow ?? ownerRequest,
+        stack.apiUrl,
+        mapId,
+        pack,
+      );
     });
   } catch (error) {
     failure = error instanceof Error ? error : new Error('Test failed.');
   } finally {
-    const cleanupErrors = await deletePrefixedObjects(ownerRequest, stack.apiUrl, mapId, marker);
-    if (packId !== undefined) cleanupErrors.push(...(await deleteAssetPack(operatorRequest, stack.apiUrl, packId)));
+    const cleanupErrors = await deletePrefixedObjects(ownerNow ?? ownerRequest, stack.apiUrl, mapId, marker);
+    if (packId !== undefined)
+      cleanupErrors.push(...(await deleteAssetPack(operatorNow ?? operatorRequest, stack.apiUrl, packId)));
+    await operatorNow?.dispose();
+    await ownerNow?.dispose();
     await operatorRequest.dispose();
     await ownerRequest.dispose();
     if (cleanupErrors.length > 0) {
