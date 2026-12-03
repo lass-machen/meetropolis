@@ -1,13 +1,18 @@
 /**
  * Exercises pg_advisory_xact_lock helpers against a real PostgreSQL database.
- * Locks are transaction-scoped; contention is observed via pg_locks.
+ * Locks are transaction-scoped; contention is observed via keyed pg_locks waiters.
  */
 
 import crypto from 'crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { Prisma } from '../../generated/prisma/index.js';
 import { createPrismaClient } from '../../db.js';
-import { acquireMapAdvisoryLock, acquireMapAdvisoryLocks, acquirePackAdvisoryLocks } from './advisoryLocks.js';
+import { countAdvisoryLockWaiters, waitForAdvisoryLockWaiters } from '../../../test/fixtures/advisoryLockWaiters.js';
+import {
+  acquireMapAdvisoryLock,
+  acquireMapAdvisoryLocks,
+  acquirePackAdvisoryLocks,
+  mapAdvisoryLockKey,
+} from './advisoryLocks.js';
 
 if (!process.env.DATABASE_URL) {
   throw new Error('advisoryLocks.integration.test.ts needs DATABASE_URL pointing at a migrated test database');
@@ -30,29 +35,6 @@ function createDeferred(): Deferred {
   return { promise, resolve };
 }
 
-async function countWaitingAdvisoryLocks(): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ n: number }>>(Prisma.sql`
-    SELECT count(*)::int AS n
-    FROM pg_locks l
-    JOIN pg_stat_activity a ON a.pid = l.pid
-    WHERE l.locktype = 'advisory'
-      AND NOT l.granted
-      AND a.datname = current_database()
-  `);
-  return rows[0]?.n ?? 0;
-}
-
-async function waitForWaitingAdvisoryLock(minCount = 1, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if ((await countWaitingAdvisoryLocks()) >= minCount) return;
-    if (Date.now() >= deadline) {
-      throw new Error(`timed out waiting for ${minCount} waiting advisory lock(s)`);
-    }
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
 afterAll(async () => {
   await prisma.$disconnect();
 });
@@ -61,15 +43,16 @@ describe('advisoryLocks', () => {
   it('serializes two transactions on the same map lock', async () => {
     const mapId = crypto.randomUUID();
     const hold = createDeferred();
+    const aLocked = createDeferred();
     let bAcquired = false;
 
     const txA = prisma.$transaction(async (tx) => {
       await acquireMapAdvisoryLock(tx, mapId);
+      aLocked.resolve();
       await hold.promise;
     }, TX_OPTS);
 
-    // Give A a moment to acquire before B starts competing.
-    await new Promise((r) => setTimeout(r, 100));
+    await Promise.race([aLocked.promise, txA]);
 
     const txB = prisma.$transaction(async (tx) => {
       await acquireMapAdvisoryLock(tx, mapId);
@@ -77,7 +60,7 @@ describe('advisoryLocks', () => {
     }, TX_OPTS);
 
     try {
-      await waitForWaitingAdvisoryLock(1);
+      await waitForAdvisoryLockWaiters(prisma, mapAdvisoryLockKey(mapId), 1);
       expect(bAcquired).toBe(false);
     } finally {
       hold.resolve();
@@ -91,14 +74,16 @@ describe('advisoryLocks', () => {
     const id1 = crypto.randomUUID();
     const id2 = crypto.randomUUID();
     const hold = createDeferred();
+    const aLocked = createDeferred();
     let bDone = false;
 
     const txA = prisma.$transaction(async (tx) => {
       await acquireMapAdvisoryLock(tx, id1);
+      aLocked.resolve();
       await hold.promise;
     }, TX_OPTS);
 
-    await new Promise((r) => setTimeout(r, 100));
+    await Promise.race([aLocked.promise, txA]);
 
     try {
       await prisma.$transaction(async (tx) => {
@@ -125,7 +110,7 @@ describe('advisoryLocks', () => {
     let acquired = false;
     await prisma.$transaction(async (tx) => {
       await acquireMapAdvisoryLock(tx, mapId);
-      expect(await countWaitingAdvisoryLocks()).toBe(0);
+      expect(await countAdvisoryLockWaiters(prisma, mapAdvisoryLockKey(mapId))).toBe(0);
       acquired = true;
     }, TX_OPTS);
     expect(acquired).toBe(true);
