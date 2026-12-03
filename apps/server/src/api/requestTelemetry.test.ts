@@ -17,6 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.resolve(here, '../../test/fixtures/requestTelemetry.ts');
 const RESULT_MARKER = 'qdisc12-telemetry-result';
 const LEAKS = ['QDISC12_CODE', 'QDISC12_MISS', 'QDISC12_MOUNT', '?x=y'];
+const FIXTURE_TIMEOUT_MS = 120_000;
 
 interface LogLine {
   event?: string;
@@ -41,7 +42,7 @@ function runFixture(): FixtureOutput {
   const run = spawnSync(process.execPath, ['--import', 'tsx', fixture], {
     cwd: path.resolve(here, '..'),
     encoding: 'utf8',
-    timeout: 120000,
+    timeout: FIXTURE_TIMEOUT_MS,
   });
   expect(run.error).toBeUndefined();
   expect(run.status).toBe(0);
@@ -77,7 +78,7 @@ let output: FixtureOutput;
 
 beforeAll(() => {
   output = runFixture();
-});
+}, FIXTURE_TIMEOUT_MS);
 
 describe('request route metadata', () => {
   it('omits the path field from pending request entries', () => {

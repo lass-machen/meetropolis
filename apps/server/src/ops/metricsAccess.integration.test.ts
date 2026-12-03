@@ -24,6 +24,7 @@ const READY_PATH = '/healthz';
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 20_000;
 const PORT_PROBE_MS = 5_000;
+const KILL_GRACE_MS = 5_000;
 
 interface HttpProbe {
   kind: 'http';
@@ -49,15 +50,10 @@ const children: ChildProcess[] = [];
 const blockers: net.Server[] = [];
 
 afterEach(async () => {
-  while (children.length > 0) {
-    const child = children.pop();
-    if (child) await stopChild(child);
-  }
-  while (blockers.length > 0) {
-    const blocker = blockers.pop();
-    if (blocker) await closeServer(blocker);
-  }
-});
+  const stopping = children.splice(0).map((child) => stopChild(child));
+  const closing = blockers.splice(0).map((blocker) => closeServer(blocker));
+  await Promise.all([...stopping, ...closing]);
+}, STOP_TIMEOUT_MS + KILL_GRACE_MS);
 
 describe('metrics access', { timeout: 180_000 }, () => {
   it('returns 404 for GET /metrics on the public app', async () => {
@@ -322,7 +318,7 @@ function stopChild(child: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
-      const exitTimer = setTimeout(resolve, 5_000);
+      const exitTimer = setTimeout(resolve, KILL_GRACE_MS);
       if (typeof exitTimer.unref === 'function') exitTimer.unref();
       child.once('exit', () => {
         clearTimeout(exitTimer);
