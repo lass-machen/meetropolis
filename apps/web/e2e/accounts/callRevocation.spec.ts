@@ -5,6 +5,17 @@ import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { test, expect } from '../fixtures';
 import { MeetropolisApi, createApiRequest } from '../support/api';
 
+// Browser globals this spec installs: the livekit-client UMD bundle and the bare call handle.
+declare global {
+  interface Window {
+    LivekitClient: typeof import('livekit-client');
+    __call: {
+      room: { state: string };
+      state: { reconnected: number; disconnectReason: number | null };
+    };
+  }
+}
+
 /**
  * AV calls against the REAL LiveKit of the test stack.
  *
@@ -17,6 +28,9 @@ import { MeetropolisApi, createApiRequest } from '../support/api';
 const LIVEKIT_UMD = fileURLToPath(
   new URL('../../../../node_modules/livekit-client/dist/livekit-client.umd.js', import.meta.url),
 );
+
+/** livekit protocol DisconnectReason.PARTICIPANT_REMOVED */
+const PARTICIPANT_REMOVED = 4;
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -53,7 +67,7 @@ async function joinCall(page: Page, token: string, livekitUrl: string): Promise<
   await page.addScriptTag({ path: LIVEKIT_UMD });
   await page.evaluate(
     async ({ url, token: jwt }) => {
-      const lk = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient;
+      const lk = window.LivekitClient;
       const room = new lk.Room();
       const state = { reconnected: 0, disconnectReason: null as number | null };
       room.on(lk.RoomEvent.Reconnected, () => {
@@ -72,7 +86,7 @@ async function joinCall(page: Page, token: string, livekitUrl: string): Promise<
 
 function callState(page: Page) {
   return page.evaluate(() => {
-    const call = (window as unknown as { __call: { room: { state: string }; state: { reconnected: number } } }).__call;
+    const call = window.__call;
     return { connection: call.room.state, reconnected: call.state.reconnected };
   });
 }
@@ -130,10 +144,16 @@ test.describe('AV calls end with the tenant access', () => {
       data: { roomName, identity: member.id },
     });
     expect(tokenResponse.status()).toBe(200);
+    const token = await tokenResponse.text();
+    // The app joins the tenant call with the same identity; LiveKit allows only
+    // one participant per identity, kicks the older one (duplicate identity),
+    // and the app reconnects. Close the app before the bare client joins so it
+    // alone holds the identity. The token stays valid; the login session remains.
+    await memberApp.close();
 
     const page = await browser.newPage();
     try {
-      const sockets = await joinCall(page, await tokenResponse.text(), livekitUrl);
+      const sockets = await joinCall(page, token, livekitUrl);
       const service = roomService();
       const livekitRoom = `${tenant.slug}:world`;
       await expect.poll(() => participantIdentities(service, livekitRoom), { timeout: 30_000 }).toContain(member.id);
@@ -145,6 +165,7 @@ test.describe('AV calls end with the tenant access', () => {
         .poll(() => participantIdentities(service, livekitRoom), { timeout: 15_000 })
         .not.toContain(member.id);
       await expect.poll(async () => (await callState(page)).connection, { timeout: 15_000 }).toBe('disconnected');
+      expect(await page.evaluate(() => window.__call.state.disconnectReason)).toBe(PARTICIPANT_REMOVED);
       // No world connection on the page: the server ended the call, the app did not cooperate.
       expect(sockets.filter((url) => !url.startsWith(livekitUrl))).toEqual([]);
     } finally {
