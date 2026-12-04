@@ -15,6 +15,13 @@ import { checkDeletionJournalConfig } from '../services/deletionJournalConfig.js
 import { parseToolsApiOrigins } from './toolsRoute.js';
 import { resolveMetricsBind } from './metricsServer.js';
 import { resolveWsUpgradeLimit } from './wsUpgradeLimit.js';
+import {
+  HTTP_HEADERS_TIMEOUT_KEY,
+  HTTP_TIMEOUT_DEFAULTS,
+  resolveHttpServerTimeouts,
+  resolveHttpTimeoutSetting,
+  type HttpTimeoutKey,
+} from './httpServerTimeouts.js';
 import { assertValidDefaultTenantSlug } from '../matchmake/tenantPartition.js';
 
 /** The port the public server listens on. */
@@ -66,6 +73,22 @@ export async function findStartupConfigFindings(env: NodeJS.ProcessEnv): Promise
       resolveWsUpgradeLimit({ [key]: env[key] });
     } catch {
       findings.push({ key, reason: 'invalid rate limit setting' });
+    }
+  }
+  let validTimeouts = true;
+  for (const key of Object.keys(HTTP_TIMEOUT_DEFAULTS) as HttpTimeoutKey[]) {
+    try {
+      resolveHttpTimeoutSetting(env, key);
+    } catch {
+      validTimeouts = false;
+      findings.push({ key, reason: 'invalid timeout setting' });
+    }
+  }
+  if (validTimeouts) {
+    try {
+      resolveHttpServerTimeouts(env);
+    } catch {
+      findings.push({ key: HTTP_HEADERS_TIMEOUT_KEY, reason: 'headers timeout exceeds request timeout' });
     }
   }
   try {

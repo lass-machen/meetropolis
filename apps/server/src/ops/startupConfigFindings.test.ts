@@ -113,6 +113,30 @@ describe('findStartupConfigFindings', () => {
     expect(windowMs).toEqual([{ key: 'WS_UPGRADE_RATE_LIMIT_WINDOW_MS', reason: 'invalid rate limit setting' }]);
   });
 
+  it.each(['HTTP_KEEP_ALIVE_TIMEOUT_MS', 'HTTP_HEADERS_TIMEOUT_MS', 'HTTP_REQUEST_TIMEOUT_MS'])(
+    'reports an invalid %s without the value',
+    async (key) => {
+      const findings = await findStartupConfigFindings({ ...validEnv(), [key]: 'Marker-Value-7k2' });
+      expect(findings).toEqual([{ key, reason: 'invalid timeout setting' }]);
+      expect(JSON.stringify(findings)).not.toContain('Marker-Value-7k2');
+    },
+  );
+
+  it('reports a headers timeout above the request timeout', async () => {
+    const findings = await findStartupConfigFindings({ ...validEnv(), HTTP_HEADERS_TIMEOUT_MS: '400000' });
+    expect(findings).toEqual([{ key: 'HTTP_HEADERS_TIMEOUT_MS', reason: 'headers timeout exceeds request timeout' }]);
+  });
+
+  it('reports no cross finding while a timeout value itself is invalid', async () => {
+    const findings = await findStartupConfigFindings({
+      ...validEnv(),
+      HTTP_KEEP_ALIVE_TIMEOUT_MS: 'Marker-Value-7k2',
+      HTTP_HEADERS_TIMEOUT_MS: '400000',
+    });
+    expect(findings).toEqual([{ key: 'HTTP_KEEP_ALIVE_TIMEOUT_MS', reason: 'invalid timeout setting' }]);
+    expect(JSON.stringify(findings)).not.toContain('Marker-Value-7k2');
+  });
+
   it('reports an invalid default tenant slug without the value', async () => {
     const findings = await findStartupConfigFindings({ ...validEnv(), DEFAULT_TENANT_SLUG: 'Not Valid' });
     expect(findings).toEqual([{ key: 'DEFAULT_TENANT_SLUG', reason: 'invalid tenant slug' }]);

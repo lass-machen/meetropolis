@@ -40,6 +40,11 @@ import { resolvePublicPort } from './ops/startupConfigFindings.js';
 import { installOriginGuard } from './ops/originGuard.js';
 import { createWsUpgradeLimiter, resolveWsUpgradeLimit, type WsUpgradeLimitSettings } from './ops/wsUpgradeLimit.js';
 import {
+  applyHttpServerTimeouts,
+  resolveHttpServerTimeouts,
+  type HttpServerTimeouts,
+} from './ops/httpServerTimeouts.js';
+import {
   ALLOWED_MAX_AGE,
   ALLOWED_REQUEST_HEADERS,
   ALLOWED_REQUEST_METHODS,
@@ -127,6 +132,17 @@ try {
   wsUpgradeLimitSettings = resolveWsUpgradeLimit(process.env);
 } catch (err) {
   logger.error(err instanceof Error ? err.message : String(err), { event: 'startup.invalid_ws_upgrade_limit' });
+  process.exit(1);
+}
+
+// The timeouts of the public HTTP server are resolved before anything else
+// binds to it. The keep-alive timeout has to outlast the idle timeout of a
+// reverse proxy in front of the server; see ops/httpServerTimeouts.ts.
+let httpServerTimeouts: HttpServerTimeouts;
+try {
+  httpServerTimeouts = resolveHttpServerTimeouts(process.env);
+} catch (err) {
+  logger.error(err instanceof Error ? err.message : String(err), { event: 'startup.invalid_http_timeouts' });
   process.exit(1);
 }
 
@@ -335,6 +351,7 @@ app.get('/metrics', sendPublicMetricsNotFound);
 
 const port = resolvePublicPort(process.env);
 const httpServer = createServer(app);
+applyHttpServerTimeouts(httpServer, httpServerTimeouts);
 httpServer.on('error', (err) => {
   logger.error('HTTP server error', err);
 });
