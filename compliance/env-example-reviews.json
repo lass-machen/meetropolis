@@ -228,6 +228,30 @@
     },
     {
       "path": ".env.example",
+      "line": 392,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-042"
+    },
+    {
+      "path": ".env.example",
+      "line": 393,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-043"
+    },
+    {
+      "path": ".env.example",
+      "line": 394,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-044"
+    },
+    {
+      "path": ".env.example",
       "line": 455,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
       "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
