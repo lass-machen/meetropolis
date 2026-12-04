@@ -29,6 +29,9 @@ const MANAGED_KEYS = [
   'METRICS_PORT',
   'WS_UPGRADE_RATE_LIMIT_MAX',
   'WS_UPGRADE_RATE_LIMIT_WINDOW_MS',
+  'HTTP_KEEP_ALIVE_TIMEOUT_MS',
+  'HTTP_HEADERS_TIMEOUT_MS',
+  'HTTP_REQUEST_TIMEOUT_MS',
   'DEFAULT_TENANT_SLUG',
 ];
 
@@ -127,6 +130,9 @@ describe('startup configuration entry point', () => {
       METRICS_PORT: 'Marker-Value-91c',
       WS_UPGRADE_RATE_LIMIT_MAX: 'Marker-Value-91c',
       WS_UPGRADE_RATE_LIMIT_WINDOW_MS: 'Marker-Value-91c',
+      HTTP_KEEP_ALIVE_TIMEOUT_MS: 'Marker-Value-91c',
+      HTTP_HEADERS_TIMEOUT_MS: 'Marker-Value-91c',
+      HTTP_REQUEST_TIMEOUT_MS: 'Marker-Value-91c',
       DEFAULT_TENANT_SLUG: 'Marker-Value-91c',
     });
     const result = await runEntry();
@@ -141,6 +147,9 @@ describe('startup configuration entry point', () => {
       'METRICS_PORT: invalid port or equal to PORT',
       'WS_UPGRADE_RATE_LIMIT_MAX: invalid rate limit setting',
       'WS_UPGRADE_RATE_LIMIT_WINDOW_MS: invalid rate limit setting',
+      'HTTP_KEEP_ALIVE_TIMEOUT_MS: invalid timeout setting',
+      'HTTP_HEADERS_TIMEOUT_MS: invalid timeout setting',
+      'HTTP_REQUEST_TIMEOUT_MS: invalid timeout setting',
       'DEFAULT_TENANT_SLUG: invalid tenant slug',
     ]);
   });
