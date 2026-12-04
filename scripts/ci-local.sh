@@ -67,6 +67,7 @@ run "typecheck" npm run typecheck
 
 # --- Job: Unit tests (shared + web + server).
 run "test Compose" npm run test:compose
+run "test web nginx" npm run test:web-nginx
 run "test @meetropolis/shared" npm -w @meetropolis/shared run test
 run "test @meetropolis/web" npm -w @meetropolis/web run test
 run "test @meetropolis/server" npm -w @meetropolis/server run test

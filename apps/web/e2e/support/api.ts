@@ -65,9 +65,10 @@ export function createApiRequest(request: APIRequest, apiUrl: string, tenantSlug
 /**
  * A new request context with the cookies of `from`. Playwright keeps the
  * sockets of a request context alive without an idle limit, while the server
- * closes idle keep-alive connections after about 5 s; a context that was idle
- * longer may send over a socket the server already closed (ECONNRESET). Renew
- * the context right before a request that follows a longer pause.
+ * closes idle keep-alive connections after 125 s (HTTP_KEEP_ALIVE_TIMEOUT_MS);
+ * a context that was idle longer may still send over a socket the server
+ * already closed (ECONNRESET). Renew the context right before a request that
+ * follows a longer pause.
  */
 export async function renewApiRequest(
   request: APIRequest,
