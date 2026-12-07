@@ -24,11 +24,13 @@ vi.mock('../../state/publicConfigStore', () => {
   const state = { registrationEnabled: true, load: async () => {} };
   return { usePublicConfigStore: (select: (s: typeof state) => unknown) => select(state) };
 });
+const i18nMock = vi.hoisted(() => ({
+  t: (key: string) => key,
+  i18n: { language: 'de', resolvedLanguage: 'de', changeLanguage: () => Promise.resolve() },
+}));
+// react-i18next provides a stable t; a new t on each render reruns effects that depend on t.
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { language: 'de', resolvedLanguage: 'de', changeLanguage: () => Promise.resolve() },
-  }),
+  useTranslation: () => i18nMock,
 }));
 
 vi.mock('../providers/i18n', () => ({
