@@ -190,7 +190,8 @@ function readTreeEntries(context) {
 }
 
 // Decides for one entry whether it is part of the snapshot.
-function classifyEntry(entry, includeEnvExamples) {
+function classifyEntry(entry, includeEnvExamples, allowedClaudeSymlink) {
+  if (entry.path === 'CLAUDE.md' && allowedClaudeSymlink) return { skippedAllowed: true };
   if (!REGULAR_MODES.has(entry.mode)) return { code: 'GIT_MODE_UNSUPPORTED' };
   if (entry.type !== 'blob') failGit();
   const basename = entry.path.slice(entry.path.lastIndexOf('/') + 1);
@@ -271,12 +272,20 @@ export function readGitFileSnapshot(options = {}) {
   if (readObjectType(context) !== 'commit') failGit();
 
   const entries = readTreeEntries(context);
+  const agents = entries.find((entry) => entry.path === 'AGENTS.md');
+  const claude = entries.find((entry) => entry.path === 'CLAUDE.md');
+  let allowedClaudeSymlink = false;
+  if (agents?.mode === '100644' && claude?.mode === '120000' && claude.type === 'blob') {
+    const sizes = readObjectSizes(context, [claude.oid]);
+    const contents = readBlobContents(context, [claude.oid], sizes);
+    allowedClaudeSymlink = contents.get(claude.oid)?.equals(Buffer.from('AGENTS.md', 'utf8')) ?? false;
+  }
   const included = [];
   const skipped = [];
   for (const entry of entries) {
-    const decision = classifyEntry(entry, includeEnvExamples);
+    const decision = classifyEntry(entry, includeEnvExamples, allowedClaudeSymlink);
     if (decision.included === true) included.push(entry);
-    else skipped.push({ path: entry.path, code: decision.code });
+    else if (decision.skippedAllowed !== true) skipped.push({ path: entry.path, code: decision.code });
   }
 
   const uniqueOids = [...new Set(included.map((entry) => entry.oid))].sort(compareStrings);
