@@ -266,21 +266,21 @@ npm run dev
 ```
 meetropolis/
 ├── apps/
-│   ├── server/              # Express + Colyseus + Prisma  (AGPL-3.0)
+│   ├── server/              # Express + Colyseus + Prisma
 │   │   └── prisma/          # schema + migrations
-│   ├── web/                 # React + Vite + Phaser + i18next  (MIT)
+│   ├── web/                 # React + Vite + Phaser + i18next
 │   │   └── src/locales/     # i18n catalog (en, de)
 │   ├── npc-service/         # NPC automation service
 │   └── loadtest/            # Load-testing harness
 ├── packages/
-│   └── shared/              # Shared types and utilities  (MIT)
+│   └── shared/              # Shared types and utilities
 ├── scripts/
 │   ├── enforce-budgets.js   # LoC budget gate (runs via npm run lint)
 │   └── lint-stats.cjs       # ESLint warning regression gate
 ├── docs/                    # Extended docs (incl. code-quality.md)
 ├── AGENTS.md                # Short contributor guide and LoC budgets
 ├── CLAUDE.md                # Symlink to AGENTS.md
-├── CONTRIBUTING.md          # Contribution process, DCO, licensing grant
+├── CONTRIBUTING.md          # Contribution process and DCO
 ├── LIBRARY_BOUNDARIES.md    # Type-boundary patterns and closed-source loaders
 ├── TEST_STRATEGY.md         # Testing approach and coverage expectations
 ├── tsconfig.base.json       # TypeScript base config (strict)

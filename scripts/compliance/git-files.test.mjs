@@ -180,6 +180,25 @@ describe('readGitFileSnapshot: file contents', () => {
 });
 
 describe('readGitFileSnapshot: excluded paths', () => {
+  it('allows only the root CLAUDE.md symlink to AGENTS.md', () => {
+    const fixture = createRepo();
+    try {
+      const { repo } = fixture;
+      writeFileSync(path.join(repo, 'AGENTS.md'), 'rules\n');
+      symlinkSync('AGENTS.md', path.join(repo, 'CLAUDE.md'));
+      let commit = commitAll(repo, 'allowed root link');
+      assert.deepEqual(readGitFileSnapshot({ cwd: repo, commit }).skipped, []);
+      git(repo, ['rm', 'CLAUDE.md']);
+      symlinkSync('README.md', path.join(repo, 'CLAUDE.md'));
+      commit = commitAll(repo, 'reject other root link');
+      assert.deepEqual(readGitFileSnapshot({ cwd: repo, commit }).skipped, [
+        { path: 'CLAUDE.md', code: 'GIT_MODE_UNSUPPORTED' },
+      ]);
+    } finally {
+      removeRepo(fixture);
+    }
+  });
+
   it('skips symlinks and gitlinks without reading their objects', () => {
     const fixture = createRepo();
     try {
