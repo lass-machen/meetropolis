@@ -6,7 +6,7 @@
       "path": ".env.example",
       "line": 40,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-001"
     },
@@ -14,7 +14,7 @@
       "path": ".env.example",
       "line": 41,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-002"
     },
@@ -22,7 +22,7 @@
       "path": ".env.example",
       "line": 70,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-003"
     },
@@ -30,7 +30,7 @@
       "path": ".env.example",
       "line": 88,
       "code": "ENV_EXAMPLE_CREDENTIAL_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-004"
     },
@@ -38,7 +38,7 @@
       "path": ".env.example",
       "line": 91,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-005"
     },
@@ -46,7 +46,7 @@
       "path": ".env.example",
       "line": 92,
       "code": "ENV_EXAMPLE_CREDENTIAL_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-006"
     },
@@ -54,7 +54,7 @@
       "path": ".env.example",
       "line": 93,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-007"
     },
@@ -62,7 +62,7 @@
       "path": ".env.example",
       "line": 105,
       "code": "ENV_EXAMPLE_ADDRESS_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-041"
     },
@@ -70,7 +70,7 @@
       "path": ".env.example",
       "line": 113,
       "code": "ENV_EXAMPLE_CREDENTIAL_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-009"
     },
@@ -78,7 +78,7 @@
       "path": ".env.example",
       "line": 114,
       "code": "ENV_EXAMPLE_CREDENTIAL_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-010"
     },
@@ -86,7 +86,7 @@
       "path": ".env.example",
       "line": 150,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-012"
     },
@@ -94,7 +94,7 @@
       "path": ".env.example",
       "line": 151,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-013"
     },
@@ -102,7 +102,7 @@
       "path": ".env.example",
       "line": 152,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-014"
     },
@@ -110,7 +110,7 @@
       "path": ".env.example",
       "line": 215,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-015"
     },
@@ -118,7 +118,7 @@
       "path": ".env.example",
       "line": 216,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-016"
     },
@@ -126,7 +126,7 @@
       "path": ".env.example",
       "line": 232,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-017"
     },
@@ -134,7 +134,7 @@
       "path": ".env.example",
       "line": 252,
       "code": "ENV_EXAMPLE_ADDRESS_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-018"
     },
@@ -142,7 +142,7 @@
       "path": ".env.example",
       "line": 254,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-019"
     },
@@ -150,7 +150,7 @@
       "path": ".env.example",
       "line": 285,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-020"
     },
@@ -158,7 +158,7 @@
       "path": ".env.example",
       "line": 286,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-021"
     },
@@ -166,7 +166,7 @@
       "path": ".env.example",
       "line": 290,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-022"
     },
@@ -174,7 +174,7 @@
       "path": ".env.example",
       "line": 291,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-023"
     },
@@ -182,7 +182,7 @@
       "path": ".env.example",
       "line": 294,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-024"
     },
@@ -190,7 +190,7 @@
       "path": ".env.example",
       "line": 295,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-025"
     },
@@ -198,7 +198,7 @@
       "path": ".env.example",
       "line": 299,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-026"
     },
@@ -206,7 +206,7 @@
       "path": ".env.example",
       "line": 300,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-027"
     },
@@ -214,7 +214,7 @@
       "path": ".env.example",
       "line": 367,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-028"
     },
@@ -222,95 +222,119 @@
       "path": ".env.example",
       "line": 368,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-029"
     },
     {
       "path": ".env.example",
-      "line": 429,
+      "line": 392,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-042"
+    },
+    {
+      "path": ".env.example",
+      "line": 393,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-043"
+    },
+    {
+      "path": ".env.example",
+      "line": 394,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
+      "approvedBy": "project-lead",
+      "decisionRef": "ENV-DECISION-044"
+    },
+    {
+      "path": ".env.example",
+      "line": 455,
+      "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-030"
     },
     {
       "path": ".env.example",
-      "line": 430,
+      "line": 456,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-031"
     },
     {
       "path": ".env.example",
-      "line": 431,
+      "line": 457,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-032"
     },
     {
       "path": ".env.example",
-      "line": 465,
+      "line": 491,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-033"
     },
     {
       "path": ".env.example",
-      "line": 489,
+      "line": 515,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-034"
     },
     {
       "path": ".env.example",
-      "line": 519,
+      "line": 545,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-035"
     },
     {
       "path": ".env.example",
-      "line": 522,
+      "line": 548,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-036"
     },
     {
       "path": ".env.example",
-      "line": 540,
+      "line": 566,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-037"
     },
     {
       "path": ".env.example",
-      "line": 557,
+      "line": 583,
       "code": "ENV_EXAMPLE_ADDRESS_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-038"
     },
     {
       "path": ".env.example",
-      "line": 568,
+      "line": 594,
       "code": "ENV_EXAMPLE_VALUE_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-039"
     },
     {
       "path": ".env.example",
-      "line": 571,
+      "line": 597,
       "code": "ENV_EXAMPLE_ADDRESS_REVIEW_REQUIRED",
-      "blobOid": "fc17909bd59293a09ba0262a879b1e6b0d5518d5",
+      "blobOid": "7ec7319de8a5fabf988304496974d60604854cb8",
       "approvedBy": "project-lead",
       "decisionRef": "ENV-DECISION-040"
     }
