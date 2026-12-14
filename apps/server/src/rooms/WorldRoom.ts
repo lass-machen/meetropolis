@@ -64,6 +64,11 @@ export interface RoomOptions {
   // Join-seed handshake: client announces it can receive one-shot join
   // messages after signalling ready (see rooms/lifecycle/joinSeed.ts).
   joinSeedProtocol?: number;
+  // Join attempt ordering: client instance id and attempt sequence number, see
+  // packages/shared/src/joinAttempt.ts and lifecycle/joinAttempt.ts. Untrusted;
+  // validated by parseJoinAttempt and scoped to the authenticated identity.
+  clientInstance?: unknown;
+  joinAttempt?: unknown;
 }
 
 interface RoomMetadata {
