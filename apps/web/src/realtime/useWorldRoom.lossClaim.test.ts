@@ -26,8 +26,8 @@ describe('createRoomLossClaim', () => {
     const room = new Room<WorldRoomState>('world');
     const claimLoss = createRoomLossClaim(room, { current: room });
 
-    expect(claimLoss()).toBe(true);
-    expect(claimLoss()).toBe(false);
+    expect(claimLoss(false)).toBe(true);
+    expect(claimLoss(false)).toBe(false);
   });
 
   it('does not claim the loss of a superseded room', () => {
@@ -35,13 +35,55 @@ describe('createRoomLossClaim', () => {
     const replacement = new Room<WorldRoomState>('world');
     const claimLoss = createRoomLossClaim(room, { current: replacement });
 
-    expect(claimLoss()).toBe(false);
+    expect(claimLoss(false)).toBe(false);
   });
 
   it('does not claim the loss when no room is current', () => {
     const room = new Room<WorldRoomState>('world');
     const claimLoss = createRoomLossClaim(room, { current: null });
 
-    expect(claimLoss()).toBe(false);
+    expect(claimLoss(false)).toBe(false);
+  });
+});
+
+describe('createRoomLossClaim terminal escalation', () => {
+  it('accepts a terminal error after non-terminal loss while no successor is installed, once', () => {
+    const room = new Room<WorldRoomState>('world');
+    const ref: { current: Room<WorldRoomState> | null } = { current: room };
+    const claimLoss = createRoomLossClaim(room, ref);
+    expect(claimLoss(false)).toBe(true);
+    ref.current = null;
+    expect(claimLoss(true)).toBe(true);
+    expect(claimLoss(true)).toBe(false);
+  });
+
+  it('rejects terminal escalation after a successor was installed', () => {
+    const room = new Room<WorldRoomState>('world');
+    const ref = { current: room };
+    const claimLoss = createRoomLossClaim(room, ref);
+    expect(claimLoss(false)).toBe(true);
+    ref.current = new Room<WorldRoomState>('world');
+    expect(claimLoss(true)).toBe(false);
+  });
+
+  it.each([false, true])('rejects all events of a disposed scope after first loss=%s', (loseFirst) => {
+    const room = new Room<WorldRoomState>('world');
+    const ref: { current: Room<WorldRoomState> | null } = { current: room };
+    let disposed = false;
+    const claimLoss = createRoomLossClaim(room, ref, () => disposed);
+    if (loseFirst) {
+      expect(claimLoss(false)).toBe(true);
+      ref.current = null;
+    }
+    disposed = true;
+    expect(claimLoss(false)).toBe(false);
+    expect(claimLoss(true)).toBe(false);
+  });
+
+  it('rejects a second terminal error after an immediately terminal first loss', () => {
+    const room = new Room<WorldRoomState>('world');
+    const claimLoss = createRoomLossClaim(room, { current: room });
+    expect(claimLoss(true)).toBe(true);
+    expect(claimLoss(true)).toBe(false);
   });
 });

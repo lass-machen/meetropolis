@@ -1,5 +1,5 @@
 import React from 'react';
-import { joinWorld } from '../../lib/colyseus';
+import { discardWorldRoom, joinWorld } from '../../lib/colyseus';
 import { getDesktopModule } from '../../lib/desktopLoader';
 import { logger } from '../../lib/logger';
 import { computeBackoffDelayMs } from '../../lib/backoff';
@@ -176,14 +176,20 @@ type PerformConnectArgs = {
 };
 
 // Exported for unit testing. Not part of the public API.
+// `isDisposed` is read after every await: the effect that started the attempt
+// may have been cleaned up meanwhile (unmount, me.id change).
 export async function performConnect(
-  disposed: boolean,
+  isDisposed: () => boolean,
   onConnected: (room: WorldRoom) => void,
   args: PerformConnectArgs,
 ): Promise<WorldRoom | null | { error: unknown; needsReconnect: boolean; delay: number | undefined }> {
   const { apiBase, me, localPosRef, colyseusRef, dndRef, setConnectionStatus, refs, scheduleReconnect, onReconnect } =
     args;
   const { suspendAv, resumeAv } = args;
+  const attempt = ++refs.connectAttemptRef.current;
+  // Abandoned: the effect was cleaned up, a terminal overlay took over, or a
+  // newer attempt started. The shared refs then belong to someone else.
+  const isAbandoned = () => isDisposed() || refs.connectAttemptRef.current !== attempt;
   refs.connectingRef.current = true;
   try {
     // The server owns the default spawn; no localStorage spawn injection anymore.
@@ -196,6 +202,7 @@ export async function performConnect(
     }
     const currentMapName = useMapStore.getState().currentMapName;
     const authToken = await resolveNativeAuthToken();
+    if (isAbandoned()) return null;
     const room = await joinWorld(
       apiBase,
       me.id,
@@ -205,10 +212,10 @@ export async function performConnect(
       authToken,
       dndRef.current === true,
     );
-    if (disposed) {
-      try {
-        void room.leave();
-      } catch {}
+    if (isAbandoned()) {
+      // Installing it would run a second session next to the one that took
+      // over; the server already ranks it below any newer attempt.
+      void discardWorldRoom(room);
       return null;
     }
     colyseusRef.current = room;
@@ -226,6 +233,8 @@ export async function performConnect(
     resumeAv?.();
     return room;
   } catch (err: unknown) {
+    // An abandoned attempt's failure is nobody's business anymore.
+    if (isAbandoned()) return null;
     // A join the server rejects arrives here as ServerError(code, message), the
     // same codes performHandleError sees on an established room.
     const connectErrorInfo = extractConnectErrorInfo(err);
@@ -236,7 +245,6 @@ export async function performConnect(
       };
     }
     if (
-      !disposed &&
       routeTerminalConnectionError(connectErrorInfo, {
         apiBase,
         refs,
@@ -265,7 +273,7 @@ export async function performConnect(
     // Rejected non-terminal join: AV must not run without a confirmed
     // world; resumeAv only fires on the success path.
     suspendAv?.();
-    const delay = scheduleReconnect(disposed, onReconnect);
+    const delay = scheduleReconnect(false, onReconnect);
     return { error: err, needsReconnect: true, delay };
   }
 }
@@ -368,18 +376,18 @@ export function useColyseusConnection(args: UseWorldRoomArgs, connectionRefs: Co
   );
 
   const connect = React.useCallback(
-    async (disposed: boolean, onConnected: (room: WorldRoom) => void, onReconnect?: () => void) => {
-      if (disposed) return null;
+    async (isDisposed: () => boolean, onConnected: (room: WorldRoom) => void, onReconnect?: () => void) => {
+      if (isDisposed()) return null;
       if (connectingRef.current) return null;
       if (!me) return null;
 
       const now = Date.now();
       if (coolDownUntilRef.current > now) {
-        const delay = scheduleReconnect(disposed, onReconnect);
+        const delay = scheduleReconnect(false, onReconnect);
         return { needsReconnect: true, delay };
       }
 
-      return performConnect(disposed, onConnected, {
+      return performConnect(isDisposed, onConnected, {
         apiBase,
         me,
         localPosRef,

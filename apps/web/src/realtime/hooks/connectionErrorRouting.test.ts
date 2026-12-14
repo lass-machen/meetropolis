@@ -30,7 +30,9 @@ function makeCtx(): ConnectionErrorRouteContext {
     apiBase: '/api',
     refs: {
       terminalOverlayRef: { current: false },
+      connectAttemptRef: { current: 0 },
       connectingRef: { current: false },
+      reconnectTimerRef: { current: null },
     } as unknown as ConnectionErrorRouteContext['refs'],
     colyseusRef: { current: null },
     onReconnect: vi.fn(),

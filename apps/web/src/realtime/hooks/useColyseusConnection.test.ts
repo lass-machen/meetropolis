@@ -45,6 +45,7 @@ vi.mock('../../app/providers/i18n', () => ({
 vi.mock('../../lib/colyseus', () => ({
   deriveTenant: () => 'workspace',
   joinWorld: vi.fn(),
+  discardWorldRoom: vi.fn(() => Promise.resolve()),
 }));
 
 // Mock logger to suppress output during tests.
@@ -65,7 +66,7 @@ vi.mock('../handlers/sessionDialogs', () => ({
 }));
 
 import { ServerError } from '@colyseus/sdk';
-import { joinWorld } from '../../lib/colyseus';
+import { discardWorldRoom, joinWorld } from '../../lib/colyseus';
 import {
   extractErrorInfo,
   classifyConnectError,
@@ -185,6 +186,7 @@ function makeRefs(): ConnectionRefs {
     coolDownUntilRef: { current: 0 },
     hasReceivedFullStateRef: { current: false },
     terminalOverlayRef: { current: false },
+    connectAttemptRef: { current: 0 },
   };
 }
 
@@ -418,7 +420,7 @@ describe('performConnect rejected joins', () => {
     const args = makeConnectArgs();
     const onReconnect = vi.fn();
 
-    const result = await performConnect(false, vi.fn(), { ...args, onReconnect });
+    const result = await performConnect(() => false, vi.fn(), { ...args, onReconnect });
 
     expect(overlayMocks.showTranscriptionConsentOverlay).toHaveBeenCalledTimes(1);
     expect(args.scheduleReconnect).not.toHaveBeenCalled();
@@ -433,7 +435,7 @@ describe('performConnect rejected joins', () => {
     vi.mocked(joinWorld).mockRejectedValue(new ServerError(4006, 'guest_expired'));
     const args = makeConnectArgs();
 
-    await performConnect(false, vi.fn(), args);
+    await performConnect(() => false, vi.fn(), args);
 
     expect(overlayMocks.showGuestExpiredOverlay).toHaveBeenCalledWith('/api');
     expect(overlayMocks.showTranscriptionConsentOverlay).not.toHaveBeenCalled();
@@ -444,7 +446,7 @@ describe('performConnect rejected joins', () => {
     vi.mocked(joinWorld).mockRejectedValue(new ServerError(4005, 'trial_expired'));
     const args = makeConnectArgs();
 
-    await performConnect(false, vi.fn(), args);
+    await performConnect(() => false, vi.fn(), args);
 
     expect(overlayMocks.showLimitErrorOverlay).toHaveBeenCalledTimes(1);
     expect(args.scheduleReconnect).not.toHaveBeenCalled();
@@ -455,7 +457,7 @@ describe('performConnect rejected joins', () => {
     const args = makeConnectArgs();
     const onReconnect = vi.fn();
 
-    const result = await performConnect(false, vi.fn(), { ...args, onReconnect });
+    const result = await performConnect(() => false, vi.fn(), { ...args, onReconnect });
 
     expect(args.scheduleReconnect).toHaveBeenCalledWith(false, onReconnect);
     expect(result).toMatchObject({ needsReconnect: true });
@@ -470,7 +472,7 @@ describe('performConnect rejected joins', () => {
     vi.mocked(joinWorld).mockRejectedValue(new ServerError(4001, ''));
     const args = makeConnectArgs();
 
-    await performConnect(false, vi.fn(), args);
+    await performConnect(() => false, vi.fn(), args);
 
     for (const overlay of Object.values(overlayMocks)) expect(overlay).not.toHaveBeenCalled();
     expect(args.scheduleReconnect).toHaveBeenCalledTimes(1);
@@ -480,7 +482,7 @@ describe('performConnect rejected joins', () => {
     vi.mocked(joinWorld).mockRejectedValue(new Error('network down'));
     const args = makeConnectArgs();
 
-    await performConnect(false, vi.fn(), args);
+    await performConnect(() => false, vi.fn(), args);
 
     expect(args.scheduleReconnect).toHaveBeenCalledTimes(1);
     for (const overlay of Object.values(overlayMocks)) expect(overlay).not.toHaveBeenCalled();
@@ -574,7 +576,7 @@ describe('terminal overlay and the room leave event', () => {
     const room = { leave: vi.fn() } as unknown as WorldRoom;
     vi.mocked(joinWorld).mockResolvedValue(room);
 
-    await performConnect(false, vi.fn(), {
+    await performConnect(() => false, vi.fn(), {
       apiBase: '/api',
       me: { id: 'user-1', name: 'User One' },
       localPosRef: { current: { x: 1, y: 2 } },
@@ -668,7 +670,7 @@ describe('AV suspension on terminal connection errors', () => {
       suspendAv,
     } as unknown as Parameters<typeof performConnect>[2];
 
-    await performConnect(false, vi.fn(), args);
+    await performConnect(() => false, vi.fn(), args);
 
     expect(suspendAv).toHaveBeenCalledTimes(1);
     expect(suspendAv.mock.invocationCallOrder[0]).toBeLessThan(
@@ -698,11 +700,11 @@ describe('AV suspension on terminal connection errors', () => {
     const connectArgs = args as unknown as Parameters<typeof performConnect>[2];
     let rejoin: Promise<unknown> | undefined;
     connectArgs.onReconnect = () => {
-      rejoin = performConnect(false, onConnected, connectArgs);
+      rejoin = performConnect(() => false, onConnected, connectArgs);
     };
     vi.mocked(joinWorld).mockRejectedValueOnce(new ServerError(4008, 'transcription_consent_required'));
 
-    await performConnect(false, onConnected, connectArgs);
+    await performConnect(() => false, onConnected, connectArgs);
 
     expect(args.suspendAv).toHaveBeenCalledTimes(1);
     expect(args.resumeAv).not.toHaveBeenCalled();
@@ -718,12 +720,17 @@ describe('AV suspension on terminal connection errors', () => {
 
   it('does not resume AV for a join that finished after the hook was disposed', async () => {
     const room = { leave: vi.fn() } as unknown as WorldRoom;
-    vi.mocked(joinWorld).mockResolvedValueOnce(room);
+    let disposed = false;
+    vi.mocked(joinWorld).mockImplementationOnce(() => {
+      disposed = true;
+      return Promise.resolve(room);
+    });
     const args = makeResumableConnectArgs();
 
-    await performConnect(true, vi.fn(), args as unknown as Parameters<typeof performConnect>[2]);
+    await performConnect(() => disposed, vi.fn(), args as unknown as Parameters<typeof performConnect>[2]);
 
     expect(args.resumeAv).not.toHaveBeenCalled();
+    expect(discardWorldRoom).toHaveBeenCalledWith(room);
   });
 
   it('suspends AV without resuming it when a non-terminal join fails', async () => {
@@ -731,7 +738,7 @@ describe('AV suspension on terminal connection errors', () => {
     const args = makeResumableConnectArgs();
     const onReconnect = vi.fn();
 
-    const result = await performConnect(false, vi.fn(), {
+    const result = await performConnect(() => false, vi.fn(), {
       ...(args as unknown as Parameters<typeof performConnect>[2]),
       onReconnect,
     });

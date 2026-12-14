@@ -17,12 +17,13 @@ import { act, renderHook } from '@testing-library/react';
 import type { UseWorldRoomArgs } from './types';
 import type { WorldRoom } from '../types/colyseus';
 
-const { joinWorld, overlays } = vi.hoisted(() => ({
+const { joinWorld, discardWorldRoom, overlays } = vi.hoisted(() => ({
   joinWorld: vi.fn(),
+  discardWorldRoom: vi.fn(() => Promise.resolve()),
   overlays: { takenOver: vi.fn() },
 }));
 
-vi.mock('../lib/colyseus', () => ({ joinWorld, deriveTenant: () => 'default' }));
+vi.mock('../lib/colyseus', () => ({ joinWorld, discardWorldRoom, deriveTenant: () => 'default' }));
 vi.mock('../lib/desktopLoader', () => ({
   getDesktopModule: () => Promise.resolve(null),
   isDesktopEnvironment: () => false,
@@ -128,6 +129,7 @@ async function connectFirstRoom(rooms: FakeRoom[]) {
 beforeEach(() => {
   vi.useFakeTimers();
   joinWorld.mockReset();
+  discardWorldRoom.mockClear();
   overlays.takenOver.mockReset();
 });
 
@@ -231,6 +233,116 @@ describe('useWorldRoom with the current room', () => {
     expect(overlays.takenOver).toHaveBeenCalledTimes(1);
     expect(joinWorld).toHaveBeenCalledTimes(1);
     expect(args.colyseusRef.current).toBeNull();
+    view.unmount();
+  });
+});
+
+// The SDK declares a numeric code, but a browser ErrorEvent has no code or reason.
+function fireNetworkError(room: FakeRoom): void {
+  Reflect.apply(room.fireError, room, [undefined, undefined]);
+}
+
+function pendingRoom() {
+  let resolve!: (room: FakeRoom) => void;
+  const promise = new Promise<FakeRoom>((settle) => (resolve = settle));
+  return { promise, resolve };
+}
+
+describe('useWorldRoom abandoned joins (W2)', () => {
+  it('starts the replay immediately and keeps its room when the abandoned join settles', async () => {
+    const abandoned = makeFakeRoom('sid-abandoned');
+    const current = makeFakeRoom('sid-current');
+    const first = pendingRoom();
+    const second = pendingRoom();
+    joinWorld.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    joinWorld.mockResolvedValue(makeFakeRoom('sid-reconnected'));
+    const args = makeArgs();
+    const view = renderHook(({ id }) => useWorldRoom({ ...args, me: { ...args.me!, id } }), {
+      initialProps: { id: 'user-1' },
+    });
+    await advance(0);
+    expect(joinWorld).toHaveBeenCalledTimes(1);
+
+    view.rerender({ id: 'user-2' });
+    await advance(0);
+    expect(joinWorld).toHaveBeenCalledTimes(2);
+    second.resolve(current);
+    await advance(0);
+    expect(args.colyseusRef.current).toBe(current);
+    first.resolve(abandoned);
+    await advance(0);
+    expect(discardWorldRoom).toHaveBeenCalledWith(abandoned);
+    expect(args.colyseusRef.current).toBe(current);
+    expect(args.resumeAv).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireNetworkError(current);
+      current.fireLeave(1006);
+    });
+    await advance(2_000);
+    expect(joinWorld).toHaveBeenCalledTimes(3);
+    expect(args.colyseusRef.current?.sessionId).toBe('sid-reconnected');
+    view.unmount();
+  });
+
+  it('discards a join that resolves after unmount without resuming AV or retrying', async () => {
+    const abandoned = makeFakeRoom('sid-abandoned');
+    const pending = pendingRoom();
+    joinWorld.mockReturnValueOnce(pending.promise);
+    const args = makeArgs();
+    const view = renderHook(() => useWorldRoom(args));
+    await advance(0);
+    expect(joinWorld).toHaveBeenCalledTimes(1);
+    view.unmount();
+    pending.resolve(abandoned);
+    await advance(60_000);
+
+    expect(args.colyseusRef.current).not.toBe(abandoned);
+    expect(discardWorldRoom).toHaveBeenCalledWith(abandoned);
+    expect(args.resumeAv).not.toHaveBeenCalled();
+    expect(joinWorld).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useWorldRoom terminal error after non-terminal loss (H1)', () => {
+  it('cancels the scheduled reconnect when the lost room reports takeover', async () => {
+    const current = makeFakeRoom('sid-current');
+    const { args, view } = await connectFirstRoom([current, makeFakeRoom('sid-extra')]);
+    act(() => {
+      fireNetworkError(current);
+      current.fireError(4007, 'session_taken_over');
+      current.fireLeave(1000);
+    });
+    await advance(60_000);
+
+    expect(overlays.takenOver).toHaveBeenCalledTimes(1);
+    expect(joinWorld).toHaveBeenCalledTimes(1);
+    expect(args.colyseusRef.current).toBeNull();
+    view.unmount();
+  });
+
+  it('discards the running reconnect when the lost room reports takeover', async () => {
+    const current = makeFakeRoom('sid-current');
+    const rejoined = makeFakeRoom('sid-rejoined');
+    const pending = pendingRoom();
+    const { args, view } = await connectFirstRoom([current]);
+    joinWorld.mockReturnValueOnce(pending.promise);
+    act(() => fireNetworkError(current));
+    await advance(2_000);
+    expect(joinWorld).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      current.fireError(4007, 'session_taken_over');
+      current.fireLeave(1000);
+    });
+    pending.resolve(rejoined);
+    await advance(60_000);
+
+    expect(overlays.takenOver).toHaveBeenCalledTimes(1);
+    expect(discardWorldRoom).toHaveBeenCalledWith(rejoined);
+    expect(args.colyseusRef.current).toBeNull();
+    expect(args.resumeAv).toHaveBeenCalledTimes(1);
+    expect(joinWorld).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 });
