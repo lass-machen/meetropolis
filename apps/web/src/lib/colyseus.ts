@@ -1,5 +1,10 @@
 import { Client, Room } from '@colyseus/sdk';
-import { ASSET_PROTOCOL_VERSION, JOIN_SEED_PROTOCOL_VERSION, ZONE_PRIVACY_PROTOCOL_VERSION } from '@meetropolis/shared';
+import {
+  ASSET_PROTOCOL_VERSION,
+  JOIN_SEED_PROTOCOL_VERSION,
+  ZONE_PRIVACY_PROTOCOL_VERSION,
+  type JoinAttempt,
+} from '@meetropolis/shared';
 import { logger } from './logger';
 import { readTimeoutMs } from './runtimeConfig';
 import type { WorldRoomState } from '../types/colyseus';
@@ -92,12 +97,61 @@ interface WorldJoinOptions {
   // Join-seed handshake: announces that this client will signal ready after
   // registering one-shot handlers (see packages/shared/src/joinSeed.ts).
   joinSeedProtocol?: number | undefined;
+  // Join attempt ordering (see packages/shared/src/joinAttempt.ts): the server
+  // never lets an older attempt of this instance displace a newer one.
+  clientInstance?: string | undefined;
+  joinAttempt?: number | undefined;
+}
+
+let clientInstanceId: string | null = null;
+let lastJoinAttemptSeq = 0;
+
+function createClientInstanceId(): string {
+  const bytes = new Uint8Array(16);
+  // getRandomValues also works outside a secure context (plain http on a LAN
+  // address), unlike crypto.randomUUID.
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The next join attempt of this client instance (one JS realm: a browser tab or
+ * a desktop window). The instance id lives as long as the page, the sequence
+ * grows with every world join. Exported for tests.
+ */
+export function nextJoinAttempt(): JoinAttempt {
+  clientInstanceId ??= createClientInstanceId();
+  lastJoinAttemptSeq += 1;
+  return { instance: clientInstanceId, seq: lastJoinAttemptSeq };
+}
+
+/**
+ * Leaves a world room the app will not use: a join that resolved after the app
+ * gave up on it, or one that never became usable. No listeners of the app are
+ * attached to such a room. Consented, so the server frees the seat, and without
+ * SDK auto-reconnection, so nothing rejoins behind the app's own attempts.
+ * Not awaited by callers: on a dead socket the leave only settles once it closes.
+ */
+export async function discardWorldRoom(room: Room<WorldRoomState>): Promise<void> {
+  try {
+    room.reconnection.enabled = false;
+    await room.leave(true);
+  } catch (error) {
+    logger.warn('[Colyseus] Failed to leave a discarded world room', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 async function joinRoomWithTimeout(client: Client, joinOptions: WorldJoinOptions): Promise<Room<WorldRoomState>> {
   const joinTimeoutMs = readTimeoutMs('VITE_COLYSEUS_JOIN_TIMEOUT_MS', 15_000);
   const JOIN_TIMEOUT_SENTINEL = Symbol('colyseus_join_timeout');
-  const joinPromise = client.joinOrCreate('world', joinOptions);
+  // The SDK types an untyped join as Room<any>; this app's world room is Room<WorldRoomState>.
+  const joinPromise = client.joinOrCreate('world', joinOptions) as Promise<Room<WorldRoomState>>;
   let joinTimeoutId: ReturnType<typeof setTimeout> | undefined;
   const joinTimeoutPromise = new Promise<typeof JOIN_TIMEOUT_SENTINEL>((resolve) => {
     joinTimeoutId = setTimeout(() => resolve(JOIN_TIMEOUT_SENTINEL), joinTimeoutMs);
@@ -106,17 +160,13 @@ async function joinRoomWithTimeout(client: Client, joinOptions: WorldJoinOptions
   try {
     const result = await Promise.race([joinPromise, joinTimeoutPromise]);
     if (result === JOIN_TIMEOUT_SENTINEL) {
-      // Best-effort: if the join eventually succeeds, make sure we leave.
-      void joinPromise
-        .then((r) => {
-          try {
-            void r.leave?.();
-          } catch {}
-        })
-        .catch(() => {});
+      // The SDK join cannot be cancelled. If it still succeeds, it is discarded
+      // here; the server refuses it, or replaces it without a 4007, once the
+      // app's retry (a newer join attempt of this instance) has reached it.
+      void joinPromise.then((r) => discardWorldRoom(r)).catch(() => {});
       throw new Error('colyseus_join_timeout');
     }
-    return result as Room<WorldRoomState>;
+    return result;
   } finally {
     if (joinTimeoutId !== undefined) clearTimeout(joinTimeoutId);
   }
@@ -141,21 +191,6 @@ async function awaitInitialStateSync(room: Room<WorldRoomState>): Promise<void> 
     // Give it one tick to potentially sync
     setTimeout(checkState, 0);
   });
-}
-
-/**
- * Leaves a joined room that never became usable. Consented, so the server
- * frees the seat and the SDK does not reconnect it behind the next join.
- */
-async function leaveUnusableRoom(room: Room<WorldRoomState>): Promise<void> {
-  try {
-    room.reconnection.enabled = false;
-    await room.leave(true);
-  } catch (error) {
-    logger.warn('[Colyseus] Failed to leave a room without initial state', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
 }
 
 export async function joinWorld(
@@ -185,6 +220,7 @@ export async function joinWorld(
   }
   logger.debug('[Colyseus] Client created, joining room...');
   const avatarId = typeof window !== 'undefined' ? localStorage.getItem('avatarId') || undefined : undefined;
+  const attempt = nextJoinAttempt();
 
   const room = await joinRoomWithTimeout(client, {
     identity,
@@ -199,6 +235,8 @@ export async function joinWorld(
     zonePrivacyVersion: ZONE_PRIVACY_PROTOCOL_VERSION,
     assetProtocol: ASSET_PROTOCOL_VERSION,
     joinSeedProtocol: JOIN_SEED_PROTOCOL_VERSION,
+    clientInstance: attempt.instance,
+    joinAttempt: attempt.seq,
   });
   // No SDK auto-reconnection for world rooms: WorldRoom never calls
   // allowReconnection (see apps/server/src/matchmake/allowedMethods.ts), so the
@@ -211,8 +249,7 @@ export async function joinWorld(
   try {
     await awaitInitialStateSync(room);
   } catch (error) {
-    // Not awaited: on a dead socket the leave only settles once it closes.
-    void leaveUnusableRoom(room);
+    void discardWorldRoom(room);
     throw error;
   }
   return room;
