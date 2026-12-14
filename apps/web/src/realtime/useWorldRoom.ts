@@ -122,9 +122,6 @@ export function setupRoomHandlers(setup: SetupRoomHandlersArgs): void {
     recentPresenceRef,
     scheduleBuildParticipantList,
     scheduleRefreshRosterFromRemotes,
-    handleError,
-    handleLeave,
-    attemptConnect,
   } = setup;
   const { hasReceivedFullStateRef } = connectionRefs;
   const {
@@ -216,19 +213,52 @@ export function setupRoomHandlers(setup: SetupRoomHandlersArgs): void {
 
   setupRosterOnStateChange(room, args, setRoster, me);
 
+  registerRoomLossHandlers(setup);
+}
+
+function registerRoomLossHandlers(setup: SetupRoomHandlersArgs): void {
+  const { room, scope, args, handleError, handleLeave, attemptConnect } = setup;
+  const { colyseusRef } = args;
+
   // Setup error and leave handlers.
   // Colyseus invokes the callback as `(code: number, message?: string)`;
   // see node_modules/@colyseus/sdk/build/Room.d.ts. The payload is forwarded
   // as a positional tuple; `extractErrorInfo` decodes the `number | object`
   // first slot so the close-code reaches the billing/limit classifier below.
+  // A room reports its loss at most once, and only while it is still the
+  // current room. Without this guard a superseded room could act on the shared
+  // connection refs after the reconnect already joined again: its late leave
+  // nulled the live room and planned a second join, the server took the live
+  // session over and kicked it with 4007, and the user saw "signed in on
+  // another device" although only one client was open.
+  const claimLoss = createRoomLossClaim(room, colyseusRef);
   room.onError?.((code: number, message?: string) => {
+    if (!claimLoss()) return;
     const ev: ColyseusErrorPayload[] = message !== undefined ? [code, message] : [code];
     handleError(ev, scope.disposed, () => void attemptConnect());
   });
 
   room.onLeave?.((code?: number) => {
+    if (!claimLoss()) return;
     handleLeave(code, scope.disposed, () => void attemptConnect());
   });
+}
+
+/**
+ * Returns a claim that is true exactly once: for the first loss event (error or
+ * leave) of `room` while it is still `colyseusRef.current`. Every later event of
+ * that room, and every event of a room that was already replaced, is stale.
+ * Exported for tests.
+ */
+export function createRoomLossClaim(room: WorldRoom, colyseusRef: UseWorldRoomArgs['colyseusRef']): () => boolean {
+  let claimed = false;
+  return () => {
+    if (claimed) return false;
+    claimed = true;
+    if (colyseusRef.current === room) return true;
+    logger.debug('[useWorldRoom] Ignoring an event of a superseded world room', { sessionId: room.sessionId });
+    return false;
+  };
 }
 
 function performCleanup(

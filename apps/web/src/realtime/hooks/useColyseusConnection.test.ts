@@ -502,6 +502,18 @@ describe('terminal overlay and the room leave event', () => {
     window.location.hash = '';
   });
 
+  it('resets session refs exactly once without reconnecting on a terminal error', () => {
+    const args = { apiBase: '/api', ...makeLeaveArgs() };
+    const onReconnect = vi.fn();
+
+    performHandleError([4007, 'session_taken_over'], false, onReconnect, args);
+
+    expect(args.resetRefsBeforeReconnect).toHaveBeenCalledTimes(1);
+    expect(args.scheduleReconnect).not.toHaveBeenCalled();
+    expect(onReconnect).not.toHaveBeenCalled();
+    expect(args.colyseusRef.current).toBeNull();
+  });
+
   it('still schedules a reconnect on leave when no terminal overlay is active', () => {
     const args = makeLeaveArgs();
     const onReconnect = vi.fn();
@@ -522,12 +534,13 @@ describe('terminal overlay and the room leave event', () => {
     performHandleError([...payload], false, vi.fn(), args);
     expect(overlayMocks[overlay]).toHaveBeenCalledTimes(1);
     expect(args.refs.terminalOverlayRef.current).toBe(true);
+    expect(args.resetRefsBeforeReconnect).toHaveBeenCalledTimes(1);
 
     performHandleLeave(payload[0], false, vi.fn(), args);
 
     expect(args.scheduleReconnect).not.toHaveBeenCalled();
     expect(args.colyseusRef.current).toBeNull();
-    expect(args.resetRefsBeforeReconnect).toHaveBeenCalledTimes(1);
+    expect(args.resetRefsBeforeReconnect).toHaveBeenCalledTimes(2);
   });
 
   it('clears the flag when the consent dialog is accepted, so a later drop reconnects again', () => {

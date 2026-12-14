@@ -297,8 +297,12 @@ export function performHandleError(
     if (reason !== undefined) closeInfo.reason = reason;
     refs.lastCloseInfoRef.current = closeInfo;
 
-    if (routeTerminalConnectionError({ code, reason, text }, { apiBase, refs, colyseusRef, onReconnect, suspendAv }))
+    if (routeTerminalConnectionError({ code, reason, text }, { apiBase, refs, colyseusRef, onReconnect, suspendAv })) {
+      // The room's own leave event that follows is stale for useWorldRoom (each
+      // room reports its loss once), so the per-session refs are reset here.
+      resetRefsBeforeReconnect();
       return;
+    }
   } catch {}
   // Non-terminal world error: leave AV before the reconnect is planned.
   // The terminal path above already suspended via the overlay route.
