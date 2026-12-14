@@ -21,7 +21,7 @@ interface RoomMetadata {
 // - replace any existing pending leave timer for the same sid
 // - on commit: broadcast `player_left` on the player's mapId (or globally)
 // - dissolve bubble groups losing members, drop groups < 2 members
-export function performOnLeave(room: WorldRoom, client: Client, _code?: number): void {
+export function performOnLeave(room: WorldRoom, client: Client, code?: number): void {
   // Persist position + mapName before removing player (fire-and-forget)
   // Important: trigger synchronously (before the graceful timer) so the
   // position is persisted even if the process crashes during the grace window.
@@ -68,7 +68,14 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
 
   const sessionId = client.sessionId;
   const mapIdForLeave = player?.mapId;
-  logger.info('[WorldRoom] Player leave queued (grace):', sessionId);
+  logger.info(
+    '[WorldRoom] Player leave queued (grace):',
+    sessionId,
+    'code:',
+    code ?? 'none',
+    'kind:',
+    describeLeaveCode(code),
+  );
 
   const timer = setTimeout(() => {
     // Cleanup state + auxiliary maps
@@ -111,4 +118,21 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
   }, room.leaveGraceMs);
 
   room.pendingLeaves.set(sessionId, timer);
+}
+
+export function describeLeaveCode(code?: number): string {
+  // 1006: socket ended without a Close frame (network loss or ws ping timeout;
+  // Colyseus defaults: 3 s interval, 2 retries).
+  const kinds: Record<number, string> = {
+    1000: 'normal_closure',
+    1001: 'going_away',
+    1005: 'no_status_received',
+    1006: 'abnormal_closure',
+    4000: 'consented',
+    4001: 'server_shutdown',
+    4002: 'with_error',
+    4003: 'failed_to_reconnect',
+    4010: 'may_try_reconnect',
+  };
+  return code === undefined ? 'unknown' : (kinds[code] ?? 'other');
 }

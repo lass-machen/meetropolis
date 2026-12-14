@@ -6,7 +6,7 @@
  * inconsistent with the join-path PII scoping). Falls back to the room slug only
  * for a token-less / NPC leave with no verified tenant.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -17,7 +17,8 @@ vi.mock('../utils/bubbleHelpers.js', () => ({ broadcastBubbleState: vi.fn() }));
 vi.mock('../handlers/zoneLockHandler.js', () => ({ onPlayerLeaveZoneLock: vi.fn() }));
 vi.mock('../audioZones/runtime.js', () => ({ trackLeave: vi.fn() }));
 
-import { performOnLeave } from './onLeave.js';
+import { describeLeaveCode, performOnLeave } from './onLeave.js';
+import { logger } from '../../logger.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import type { Client } from '@colyseus/core';
 
@@ -55,8 +56,12 @@ function makeRoom(): WorldRoom {
 }
 
 beforeEach(() => {
-  presenceUpdateMany.mockClear();
-  tenantFindUnique.mockClear();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('performOnLeave: presence scoped by the verified auth tenant (Finding 5)', () => {
@@ -84,6 +89,43 @@ describe('performOnLeave: presence scoped by the verified auth tenant (Finding 5
 
     expect(tenantFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ slug: 'default' }) }),
+    );
+  });
+});
+
+describe('describeLeaveCode', () => {
+  it.each([
+    [1000, 'normal_closure'],
+    [1001, 'going_away'],
+    [1005, 'no_status_received'],
+    [1006, 'abnormal_closure'],
+    [4000, 'consented'],
+    [4001, 'server_shutdown'],
+    [4002, 'with_error'],
+    [4003, 'failed_to_reconnect'],
+    [4010, 'may_try_reconnect'],
+    [undefined, 'unknown'],
+    [4007, 'other'],
+    [4999, 'other'],
+  ] as const)('describes code %s as %s', (code, kind) => {
+    expect(describeLeaveCode(code)).toBe(kind);
+  });
+});
+
+describe('performOnLeave close-code logging', () => {
+  it('logs the abnormal close code and kind when queuing a leave', () => {
+    const room = makeRoom();
+    const client = { sessionId: 'sid-1', auth: undefined } as Client;
+
+    performOnLeave(room, client, 1006);
+
+    expect(logger.info).toHaveBeenCalledWith(
+      '[WorldRoom] Player leave queued (grace):',
+      'sid-1',
+      'code:',
+      1006,
+      'kind:',
+      'abnormal_closure',
     );
   });
 });
