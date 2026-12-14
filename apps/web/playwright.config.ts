@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import type { Project } from '@playwright/test';
 
+const ws = process.env.PW_WS_ENDPOINT;
+
 const mediaFlags = [
   '--use-fake-device-for-media-stream',
   '--use-fake-ui-for-media-stream',
@@ -101,6 +103,7 @@ const projects: Project[] = [
     grepInvert: /@stack/,
     use: {
       ...devices['Desktop Safari'],
+      ...(ws && { headless: true }),
       permissions: ['camera', 'microphone'],
     },
     // measured 2026-11-06 via npm -w @meetropolis/web run e2e:probe
@@ -160,6 +163,7 @@ export default defineConfig({
   ...(process.env.CI ? { workers: 2 } : {}),
   reporter: [['list']],
   use: {
+    ...(ws && { headless: false, connectOptions: { wsEndpoint: ws, exposeNetwork: '<loopback>' } }),
     baseURL: process.env.E2E_BASE_URL || process.env.WEB_BASE_URL || 'http://localhost:5173',
     trace: 'retain-on-failure',
     video: 'retain-on-failure',
