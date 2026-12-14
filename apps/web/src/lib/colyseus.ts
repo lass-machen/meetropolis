@@ -200,6 +200,13 @@ export async function joinWorld(
     assetProtocol: ASSET_PROTOCOL_VERSION,
     joinSeedProtocol: JOIN_SEED_PROTOCOL_VERSION,
   });
+  // No SDK auto-reconnection for world rooms: WorldRoom never calls
+  // allowReconnection (see apps/server/src/matchmake/allowedMethods.ts), so the
+  // server refuses every reconnection token. Left on, the SDK spent its retries
+  // on a dead seat and reported the room's leave only afterwards, long after
+  // useColyseusConnection had joined again. A drop now ends the room at once
+  // and the app's own reconnect (a fresh joinOrCreate) is the only path back.
+  room.reconnection.enabled = false;
 
   try {
     await awaitInitialStateSync(room);
