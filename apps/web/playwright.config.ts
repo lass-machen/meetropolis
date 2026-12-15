@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import type { Project } from '@playwright/test';
 
+const ws = process.env.PW_WS_ENDPOINT;
 const mediaFlags = [
   '--use-fake-device-for-media-stream',
   '--use-fake-ui-for-media-stream',
@@ -25,6 +26,7 @@ const projects: Project[] = [
       ...devices['Desktop Chrome'],
       launchOptions: { args: mediaFlags },
       permissions: ['camera', 'microphone'],
+      ...(ws && { connectOptions: { wsEndpoint: ws, exposeNetwork: '<loopback>' } }),
     },
     // measured 2026-11-06 via npm -w @meetropolis/web run e2e:probe
     metadata: {
