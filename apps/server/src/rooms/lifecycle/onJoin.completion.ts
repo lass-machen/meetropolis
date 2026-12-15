@@ -403,7 +403,8 @@ export async function completePendingJoin(
   player.dnd = options?.dnd === true;
 
   if (!(await admitPlayer(room, client, player))) return;
-  await syncPresenceDnd(room, client.sessionId, 'join');
+  // Never block the join on the durable write: the live presence decides while it exists.
+  void syncPresenceDnd(room, client.sessionId, 'join');
   resetMoveBaseline(player);
   // Record the player's verified tenant and wire the per-client StateView
   // filters so this player is only ever synced to same-tenant clients (NPCs to
