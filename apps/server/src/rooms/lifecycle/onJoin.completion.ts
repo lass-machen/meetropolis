@@ -3,6 +3,7 @@ import { logger } from '../../logger.js';
 import { colyseusPlayers } from '../../metrics.js';
 import { createPrismaClient } from '../../db.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
+import { requestDndPublishSyncFor } from './dndPublishEnforcer.js';
 import { admitPlayer } from './worldAccess.js';
 import { resetMoveBaseline } from '../handlers/moveBaseline.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
@@ -407,6 +408,7 @@ export async function completePendingJoin(
   player.dnd = options?.dnd === true;
 
   if (!(await admitPlayer(room, client, player))) return;
+  requestDndPublishSyncFor(room, client.sessionId);
   resetMoveBaseline(player);
   // Record the player's verified tenant and wire the per-client StateView
   // filters so this player is only ever synced to same-tenant clients (NPCs to

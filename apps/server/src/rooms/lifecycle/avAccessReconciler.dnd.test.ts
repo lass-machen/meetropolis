@@ -1,0 +1,89 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { ParticipantInfo, ParticipantPermission } from 'livekit-server-sdk';
+import type { WorldRoom } from '../WorldRoom.js';
+import { avSessionMetadata } from './avSessionRef.js';
+
+const mocks = vi.hoisted(() => ({
+  listRooms: vi.fn(),
+  listParticipants: vi.fn(),
+  request: vi.fn(),
+  remove: vi.fn(),
+}));
+vi.mock('livekit-server-sdk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('livekit-server-sdk')>()),
+  RoomServiceClient: class {
+    listRooms = mocks.listRooms;
+    listParticipants = mocks.listParticipants;
+  },
+}));
+vi.mock('./dndPublishEnforcer.js', () => ({ requestDndPublishSync: mocks.request }));
+vi.mock('./avPendingRevocations.js', () => ({
+  enqueueAvRevocation: mocks.remove,
+  ensureAvPendingRevocations: vi.fn(),
+}));
+vi.mock('../../api/utils/authHelpers.js', () => ({ getJwtSecret: () => 'dnd-reconciler-test-secret' }));
+import { startAvAccessReconciler } from './avAccessReconciler.js';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  globalThis.activeWorldRooms = undefined;
+});
+
+function participant(identity: string, canPublish: boolean) {
+  return new ParticipantInfo({
+    identity,
+    metadata: avSessionMetadata(identity),
+    permission: new ParticipantPermission({ canPublish }),
+  });
+}
+
+it('reconciles mismatches only for session-bound users who retain tenant access', async () => {
+  vi.stubEnv('LIVEKIT_URL', 'ws://127.0.0.1:9');
+  vi.stubEnv('LIVEKIT_API_KEY', 'test-key');
+  vi.stubEnv('LIVEKIT_API_SECRET', 'test-secret');
+  mocks.listRooms.mockResolvedValue([{ name: 'acme:world' }]);
+  const users = ['deny', 'restore', 'matching', 'absent', 'removed', 'expired'];
+  mocks.listParticipants.mockResolvedValue(users.map((user) => participant(user, user !== 'restore')));
+  globalThis.activeWorldRooms = new Set([
+    {
+      state: {
+        players: new Map(
+          users
+            .filter((user) => user !== 'absent')
+            .map((user) => [user, { identity: user, dnd: user !== 'restore' && user !== 'matching', isNpc: false }]),
+        ),
+      },
+      worldAccess: { entryFor: (sid: string) => ({ userId: sid, tenantSlug: 'acme', authSessionId: sid }) },
+    } as unknown as WorldRoom,
+  ]);
+  const prisma = {
+    tenant: {
+      findMany: vi.fn().mockResolvedValue([{ id: 'tenant', slug: 'acme' }]),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    session: {
+      findMany: vi
+        .fn()
+        .mockResolvedValue(users.filter((user) => user !== 'expired').map((user) => ({ id: user, userId: user }))),
+    },
+    membership: {
+      findUnique: vi.fn((args: { where: { tenantId_userId: { userId: string } } }) =>
+        Promise.resolve(args.where.tenantId_userId.userId === 'removed' ? null : { role: 'member', expiresAt: null }),
+      ),
+    },
+  } as unknown as Parameters<typeof startAvAccessReconciler>[0];
+  const reconciler = startAvAccessReconciler(prisma);
+  try {
+    await reconciler.runRound();
+    expect(mocks.request.mock.calls).toEqual([
+      ['acme', 'deny'],
+      ['acme', 'restore'],
+    ]);
+    expect(mocks.remove.mock.calls).toEqual([
+      ['acme:world', 'expired'],
+      ['acme:world', 'removed'],
+    ]);
+  } finally {
+    await reconciler.stop();
+  }
+});

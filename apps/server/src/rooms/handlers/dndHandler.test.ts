@@ -1,14 +1,17 @@
 /**
- * Unit tests for dndHandler.ts. The live DND toggle path (dnd_status
- * message) must update the in-memory Player.dnd and broadcast player_dnd
- * to the same-map peers; an unknown sessionId must warn and broadcast
- * nothing. This path is unchanged by the join-option resync work and is
- * covered here as a regression guard.
+ * DND toggles update the world player, notify same-map peers and request
+ * server-side synchronization of the verified user's LiveKit publish rights.
+ * Unknown sessions cannot broadcast or change publish permissions.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const requestDndPublishSyncForMock = vi.fn();
+vi.mock('../lifecycle/dndPublishEnforcer.js', () => ({
+  requestDndPublishSyncFor: (...args: unknown[]) => requestDndPublishSyncForMock(...args),
 }));
 
 const broadcastToMapMock = vi.fn();
@@ -34,6 +37,7 @@ function makeRoom(players: Map<string, FakePlayer>): WorldRoom {
 
 beforeEach(() => {
   broadcastToMapMock.mockClear();
+  requestDndPublishSyncForMock.mockClear();
   vi.mocked(logger.warn).mockClear();
 });
 
@@ -71,4 +75,18 @@ describe('handleDndStatus', () => {
     expect(logger.warn).toHaveBeenCalled();
     expect(broadcastToMapMock).not.toHaveBeenCalled();
   });
+});
+
+it('requests a publish sync after changing the verified user DND state', () => {
+  const player = { dnd: false, mapId: 'map-1' };
+  const room = makeRoom(new Map([['sid', player]]));
+  room.worldAccess = {
+    entryFor: () => ({ tenantSlug: 'acme', userId: 'user' }),
+  } as unknown as WorldRoom['worldAccess'];
+  requestDndPublishSyncForMock.mockImplementation((actualRoom: WorldRoom, sid: string) => {
+    expect(actualRoom.worldAccess.entryFor(sid)).toMatchObject({ tenantSlug: 'acme', userId: 'user' });
+    expect(actualRoom.state.players.get(sid)?.dnd).toBe(true);
+  });
+  handleDndStatus(room, { sessionId: 'sid' } as Client, { dnd: true });
+  expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, 'sid');
 });

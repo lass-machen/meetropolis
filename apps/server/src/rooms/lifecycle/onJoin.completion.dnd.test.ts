@@ -65,6 +65,11 @@ vi.mock('../../db.js', () => ({
   createPrismaClient: () => fakePrisma,
 }));
 
+const requestDndPublishSyncForMock = vi.fn();
+vi.mock('./dndPublishEnforcer.js', () => ({
+  requestDndPublishSyncFor: (...args: unknown[]) => requestDndPublishSyncForMock(...args),
+}));
+
 const broadcastToMapMock = vi.fn();
 vi.mock('../utils/broadcastHelpers.js', () => ({
   broadcastToMap: (...args: unknown[]) => broadcastToMapMock(...args),
@@ -158,6 +163,7 @@ function baseOptions(extra: Partial<RoomOptions>): RoomOptions {
 
 beforeEach(() => {
   broadcastToMapMock.mockClear();
+  requestDndPublishSyncForMock.mockReset();
   fakePrisma.tenant.findUnique.mockClear();
   fakePrisma.map.findFirst.mockClear();
 });
@@ -270,4 +276,16 @@ describe('completePendingJoin: cross-tenant mapId rejection', () => {
       expect.objectContaining({ where: expect.objectContaining({ id: 'map-b', tenantId: 'tenant-a' }) }),
     );
   });
+});
+
+it.each([true, false])('syncs publish permissions on every admitted join with dnd=%s', async (dnd) => {
+  const { room, players } = makeRoom();
+  const client = { sessionId: 'sync-sid', send: vi.fn(), view: fakeView() } as unknown as Client;
+  registerJoin(room, client.sessionId, 'user-1');
+  requestDndPublishSyncForMock.mockImplementation((actualRoom: WorldRoom, sid: string) => {
+    expect(actualRoom.worldAccess.entryFor(sid)).toMatchObject({ tenantSlug: 'tenant-1', userId: 'user-1' });
+    expect(players.get(sid)?.dnd).toBe(dnd);
+  });
+  await completePendingJoin(room, client, baseOptions({ dnd }), 'user-1', fakePlayerClass);
+  expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, client.sessionId);
 });

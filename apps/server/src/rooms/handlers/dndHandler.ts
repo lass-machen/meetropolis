@@ -3,6 +3,7 @@ import { logger } from '../../logger.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { countRejectedPayload } from '../validation/rejectionMetrics.js';
+import { requestDndPublishSyncFor } from '../lifecycle/dndPublishEnforcer.js';
 import { dndSchema } from '../validation/worldPayloadSchemas.js';
 
 export function handleDndStatus(room: WorldRoom, client: Client, data: unknown): void {
@@ -17,6 +18,7 @@ export function handleDndStatus(room: WorldRoom, client: Client, data: unknown):
     return;
   }
   player.dnd = parsed.data.dnd;
+  requestDndPublishSyncFor(room, client.sessionId);
   logger.info('[WorldRoom] Player', client.sessionId, 'DND status:', parsed.data.dnd);
 
   broadcastToMap(

@@ -7,7 +7,7 @@ import { parseWorldSlug } from './avAccessReconciler.js';
 export type ConfirmedRemoval = 'removed' | 'absent' | 'failed';
 
 /** Twirp `not_found` (or HTTP 404) proves the participant is already gone. */
-function isAbsentError(error: unknown): boolean {
+export function isAbsentError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   if ('code' in error && error.code === 'not_found') return true;
   return 'status' in error && error.status === 404;
