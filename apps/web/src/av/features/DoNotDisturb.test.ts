@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { DoNotDisturb } from './DoNotDisturb';
+import { DoNotDisturb, type DNDDeps } from './DoNotDisturb';
+import { AVLogger } from '../AVLogger';
 import { TrackManager } from '../core/TrackManager';
 import { useAvSettingsStore } from '../../state/avSettings';
 
@@ -64,6 +65,102 @@ describe('DoNotDisturb', () => {
   });
 
   describe('disable (DND exit)', () => {
+    function permissionWaitFixture(mic = true, cam = false) {
+      let resolvePermission: (allowed: boolean) => void = () => {};
+      let rejectPermission: (error: Error) => void = () => {};
+      const permission = new Promise<boolean>((resolve, reject) => {
+        resolvePermission = resolve;
+        rejectPermission = reject;
+      });
+      const deps = {
+        setMicrophoneEnabled: vi.fn(async (_enabled: boolean) => {}),
+        setCameraEnabled: vi.fn(async (_enabled: boolean) => {}),
+        stopScreenshare: vi.fn(async () => {}),
+        isMicrophoneEnabled: () => mic,
+        isCameraEnabled: () => cam,
+        muteAllRemote: vi.fn(),
+        restoreAllRemote: vi.fn(),
+        waitForPublishPermission: vi.fn((_timeoutMs: number) => permission),
+      } satisfies DNDDeps;
+      return { dnd: new DoNotDisturb(deps), deps, resolvePermission, rejectPermission };
+    }
+
+    async function enterAndExit(dnd: DoNotDisturb) {
+      await dnd.setEnabled(true);
+      await flushDndQueue();
+      await dnd.setEnabled(false);
+      await flushDndQueue();
+    }
+
+    it.each([
+      [true, false],
+      [false, true],
+      [true, true],
+    ])('waits before restoring mic=%s and camera=%s', async (mic, cam) => {
+      const { dnd, deps, resolvePermission } = permissionWaitFixture(mic, cam);
+      await enterAndExit(dnd);
+
+      expect(deps.waitForPublishPermission).toHaveBeenCalledExactlyOnceWith(5000);
+      expect(deps.restoreAllRemote).toHaveBeenCalledOnce();
+      expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
+
+      resolvePermission(true);
+      await flushDndQueue();
+      expect(deps.setMicrophoneEnabled.mock.calls.filter(([enabled]) => enabled)).toHaveLength(Number(mic));
+      expect(deps.setCameraEnabled.mock.calls.filter(([enabled]) => enabled)).toHaveLength(Number(cam));
+      dnd.dispose();
+    });
+
+    it('does not restore media when DND is re-enabled during the wait', async () => {
+      const { dnd, deps, resolvePermission } = permissionWaitFixture(true, true);
+      await enterAndExit(dnd);
+      await dnd.setEnabled(true);
+      resolvePermission(true);
+      await flushDndQueue();
+      expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
+      dnd.dispose();
+    });
+
+    it('does not wait when neither microphone nor camera needs restoring', async () => {
+      const { dnd, deps, resolvePermission } = permissionWaitFixture(false, false);
+      await enterAndExit(dnd);
+      expect(deps.waitForPublishPermission).not.toHaveBeenCalled();
+      expect(deps.restoreAllRemote).toHaveBeenCalledOnce();
+      expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
+      resolvePermission(true);
+      await flushDndQueue();
+      dnd.dispose();
+    });
+
+    it('warns and restores media after the permission wait times out', async () => {
+      const { dnd, deps, resolvePermission } = permissionWaitFixture(true, true);
+      AVLogger.clearEntries();
+      await enterAndExit(dnd);
+      resolvePermission(false);
+      await flushDndQueue();
+      expect(AVLogger.getEntries({ level: 'warn', event: 'dnd.publish_permission_wait_timeout' })).toHaveLength(1);
+      expect(deps.setMicrophoneEnabled).toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).toHaveBeenCalledWith(true);
+      dnd.dispose();
+    });
+
+    it('logs a failed permission wait and still restores media', async () => {
+      const { dnd, deps, rejectPermission } = permissionWaitFixture(true, true);
+      AVLogger.clearEntries();
+      await enterAndExit(dnd);
+      rejectPermission(new Error('permission wait failed'));
+      await flushDndQueue();
+      expect(AVLogger.getEntries({ level: 'warn', event: 'dnd.publish_permission_wait.error' })).toEqual([
+        expect.objectContaining({ data: { error: 'Error: permission wait failed' } }),
+      ]);
+      expect(deps.setMicrophoneEnabled).toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).toHaveBeenCalledWith(true);
+      dnd.dispose();
+    });
+
     it('calls restoreAllRemote, refreshRemoteAudioElements, and forceResubscribe in the correct order', async () => {
       const order: string[] = [];
       const restoreAllRemote = vi.fn(() => {

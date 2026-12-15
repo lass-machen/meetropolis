@@ -18,6 +18,7 @@ import type { Room } from 'livekit-client';
 import type { AVManagerConfig, AVConnectionEvent, AVConnectionState, Disposable, Unsubscribe } from './core/types';
 import { AVStateMachine, type StateChangeHandler } from './core/AVStateMachine';
 import { SignalMonitor, waitForRoomConnected } from './core/SignalMonitor';
+import { waitForPublishPermission } from './core/publishPermission';
 import { TrackManager } from './core/TrackManager';
 import { SubscriptionManager } from './core/SubscriptionManager';
 import { DoNotDisturb } from './features/DoNotDisturb';
@@ -150,6 +151,7 @@ export class AVManager implements Disposable {
 
     // Initialize DND
     this.dnd = new DoNotDisturb({
+      waitForPublishPermission: (ms) => waitForPublishPermission(this.stateMachine.room, ms),
       setMicrophoneEnabled: (enabled) => this.trackManager.setMicrophoneEnabled(enabled),
       setCameraEnabled: (enabled) => this.trackManager.setCameraEnabled(enabled),
       stopScreenshare: () => this.screenshare.stop(),

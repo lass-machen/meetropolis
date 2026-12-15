@@ -14,11 +14,14 @@ import { AVLogger } from '../AVLogger';
 
 export type DNDChangeHandler = (enabled: boolean, state: DNDState) => void;
 
+const DND_EXIT_PUBLISH_PERMISSION_WAIT_MS = 5000;
+
 export interface DNDDeps {
   // Track control
   setMicrophoneEnabled: (enabled: boolean) => Promise<void>;
   setCameraEnabled: (enabled: boolean) => Promise<void>;
   stopScreenshare: () => Promise<void>;
+  waitForPublishPermission?: (timeoutMs: number) => Promise<boolean>;
 
   // Get current track state
   isMicrophoneEnabled: () => boolean;
@@ -205,6 +208,16 @@ export class DoNotDisturb implements Disposable {
     } catch (error) {
       AVLogger.warn('dnd.force_resubscribe.error', { error: String(error) });
     }
+
+    if (this._state.micBeforeDND || this._state.camBeforeDND) {
+      try {
+        const allowed = await this.deps.waitForPublishPermission?.(DND_EXIT_PUBLISH_PERMISSION_WAIT_MS);
+        if (allowed === false) AVLogger.warn('dnd.publish_permission_wait_timeout');
+      } catch (error) {
+        AVLogger.warn('dnd.publish_permission_wait.error', { error: String(error) });
+      }
+    }
+    if (this._state.enabled) return;
 
     // Restore local tracks based on saved state
     if (this._state.micBeforeDND) {
