@@ -94,4 +94,21 @@ describe('waitForPublishPermission', () => {
     await expect(result).resolves.toBe(false);
     expectCleanedUp(room, listeners, roomListeners);
   });
+
+  it.each([false, true])(
+    'cancels a permission wait (already aborted=%s) and removes listeners and timer',
+    async (aborted) => {
+      const { room } = deniedRoom();
+      const listeners = room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged);
+      const roomListeners = room.listenerCount(RoomEvent.Disconnected);
+      const controller = new AbortController();
+      if (aborted) controller.abort();
+      let result: boolean | undefined;
+      void waitForPublishPermission(room, 5000, controller.signal).then((allowed) => (result = allowed));
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result).toBe(false);
+      expectCleanedUp(room, listeners, roomListeners);
+    },
+  );
 });

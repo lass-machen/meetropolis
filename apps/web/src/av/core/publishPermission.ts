@@ -1,6 +1,11 @@
 import { ParticipantEvent, RoomEvent, type Room } from 'livekit-client';
 
-export function waitForPublishPermission(room: Room | null | undefined, timeoutMs: number): Promise<boolean> {
+export function waitForPublishPermission(
+  room: Room | null | undefined,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   if (!room || room.localParticipant.permissions?.canPublish !== false) return Promise.resolve(true);
 
   const participant = room.localParticipant;
@@ -9,6 +14,7 @@ export function waitForPublishPermission(room: Room | null | undefined, timeoutM
       clearTimeout(timer);
       participant.off(ParticipantEvent.ParticipantPermissionsChanged, onPermissionsChanged);
       room.off(RoomEvent.Disconnected, onDisconnected);
+      signal?.removeEventListener('abort', onDisconnected);
       resolve(allowed);
     };
     const onPermissionsChanged = () => {
@@ -18,5 +24,6 @@ export function waitForPublishPermission(room: Room | null | undefined, timeoutM
     const timer = setTimeout(() => finish(false), timeoutMs);
     participant.on(ParticipantEvent.ParticipantPermissionsChanged, onPermissionsChanged);
     room.on(RoomEvent.Disconnected, onDisconnected);
+    signal?.addEventListener('abort', onDisconnected, { once: true });
   });
 }
