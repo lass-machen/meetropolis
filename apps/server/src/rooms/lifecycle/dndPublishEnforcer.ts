@@ -9,8 +9,12 @@ import { isAbsentError } from './livekitRevocation.js';
 export interface DndPublishAdmin {
   /** Participant, or null for twirp not_found / HTTP 404. Throws otherwise. */
   getParticipant(roomName: string, identity: string): Promise<ParticipantInfo | null>;
-  /** Replace the permission. Throws on failure. */
-  updatePermission(roomName: string, identity: string, permission: ParticipantPermission): Promise<void>;
+  /** Replace the permission, or report a vanished participant. Throws otherwise. */
+  updatePermission(
+    roomName: string,
+    identity: string,
+    permission: ParticipantPermission,
+  ): Promise<'updated' | 'absent'>;
 }
 
 export type DndResolver = (tenantSlug: string, identity: string, sessionRef: string | null) => boolean | null;
@@ -93,11 +97,18 @@ async function syncParticipant(state: State, entry: Entry): Promise<Outcome> {
     const dnd = state.resolve(entry.slug, entry.identity, readAvSessionRef(participant.metadata));
     if (dnd === null) return 'undecided';
     if (!participant.permission) throw new Error('Participant permission missing');
+    // Restoring canPublish needs no health.ts resolveEffectiveCanPublish version gate:
+    // onAuth.ts rejects old clients with 4426, so they cannot hold world presence;
+    // without presence the policy returns null. A client lying about its version
+    // already receives canPublish:true from the token endpoint.
     const desired = !dnd;
     if (participant.permission.canPublish === desired) return 'done';
+    // LiveKit UpdateParticipant has no CAS. This enforcer is the only permission
+    // writer (audioZones/livekitAdmin.ts only writes attributes); per-key
+    // serialization prevents races between this enforcer's own updates.
     const next = participant.permission.clone();
     next.canPublish = desired;
-    await state.admin.updatePermission(roomName, entry.identity, next);
+    if ((await state.admin.updatePermission(roomName, entry.identity, next)) === 'absent') return 'absent';
     logger.info({ event: 'av.dnd_publish_applied', roomName, identity: entry.identity, canPublish: desired });
     return 'done';
   } catch (error: unknown) {
@@ -153,6 +164,8 @@ function request(state: State, slug: string, identity: string): boolean {
   const existing = state.entries.get(key);
   if (existing) {
     existing.dirty = true;
+    existing.failures = 0;
+    existing.absences = 0;
     existing.wake?.();
     return true;
   }
@@ -217,7 +230,13 @@ function productionAdmin(): DndPublishAdmin | null {
       }
     },
     updatePermission: async (roomName, identity, permission) => {
-      await client.updateParticipant(roomName, identity, { permission });
+      try {
+        await client.updateParticipant(roomName, identity, { permission });
+        return 'updated';
+      } catch (error: unknown) {
+        if (isAbsentError(error)) return 'absent';
+        throw error;
+      }
     },
   };
 }

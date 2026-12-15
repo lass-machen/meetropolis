@@ -26,10 +26,12 @@ function fixture(canPublish = true) {
     }),
   });
   const getParticipant = vi.fn(() => Promise.resolve(participant as ParticipantInfo | null));
-  const updatePermission = vi.fn((_room: string, _identity: string, permission: ParticipantPermission) => {
-    participant.permission = permission;
-    return Promise.resolve();
-  });
+  const updatePermission = vi.fn(
+    (_room: string, _identity: string, permission: ParticipantPermission): Promise<'updated' | 'absent'> => {
+      participant.permission = permission;
+      return Promise.resolve('updated');
+    },
+  );
   return { participant, getParticipant, updatePermission };
 }
 
@@ -120,6 +122,30 @@ describe('DND publish enforcer', () => {
     expect(sync.pendingCount()).toBe(0);
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: 'av.dnd_publish_gave_up' }));
   });
+  it.each(['failed', 'absent'])('renews the full %s retry budget on a new request', async (outcome) => {
+    const admin = fixture();
+    if (outcome === 'failed') admin.getParticipant.mockRejectedValue(new Error('offline'));
+    else admin.getParticipant.mockResolvedValue(null);
+    const sync = enforcer(admin, { retryMs: [500, 1000], absentRecheckMs: [500, 1000] });
+    sync.request('acme', 'user');
+    await flush();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(2);
+    sync.request('acme', 'user');
+    await flush();
+    expect(admin.getParticipant).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(4);
+    expect(sync.pendingCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(5);
+    expect(sync.pendingCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('resolves DND only after the participant read completes', async () => {
     const admin = fixture();
     let release!: (value: ParticipantInfo) => void;
@@ -139,6 +165,23 @@ describe('DND publish enforcer', () => {
     expect(admin.updatePermission).not.toHaveBeenCalled();
     expect(sync.pendingCount()).toBe(0);
   });
+  it('rechecks at the absence gap when the participant disappears during the write', async () => {
+    const admin = fixture();
+    admin.updatePermission.mockResolvedValueOnce('absent');
+    const sync = enforcer(admin, { retryMs: [500], absentRecheckMs: [1000] });
+    sync.request('acme', 'user');
+    await flush();
+    expect(logger.info).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(sync.pendingCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(2);
+    expect(admin.participant.permission!.canPublish).toBe(false);
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(sync.pendingCount()).toBe(0);
+  });
   it('runs again with the newest state after a request during an in-flight write', async () => {
     const admin = fixture();
     let release!: () => void;
@@ -147,6 +190,7 @@ describe('DND publish enforcer', () => {
         release = resolve;
       });
       admin.participant.permission = permission;
+      return 'updated';
     });
     let dnd = true;
     const sync = enforcer(admin, { resolve: () => dnd });
