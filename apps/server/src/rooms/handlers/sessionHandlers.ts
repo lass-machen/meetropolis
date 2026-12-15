@@ -1,11 +1,11 @@
 import type { Client } from '@colyseus/core';
 import { JOIN_ATTEMPT_SUPERSEDED_CODE, JOIN_ATTEMPT_SUPERSEDED_REASON } from '@meetropolis/shared';
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { clientStringForLog } from '../lifecycle/logSafe.js';
 import { isSameClientInstance } from '../lifecycle/joinAttempt.js';
+import { releasePlayerCount } from '../lifecycle/playerCount.js';
 
 const SESSION_TAKEN_OVER_CODE = 4007;
 const SESSION_TAKEN_OVER_REASON = 'session_taken_over';
@@ -25,14 +25,12 @@ function evictSession(worldRoom: WorldRoom, sid: string, kick: (client: Client) 
   }
   worldRoom.lastSeen.delete(sid);
   worldRoom.playerTenantKey.delete(sid);
-  // A join refused before completePendingJoin has no player yet: nothing to count or announce.
+  // Released here, so the evicted client's later onLeave finds nothing left to
+  // release; a join refused before completePendingJoin was never counted.
+  releasePlayerCount(worldRoom, sid);
+  // A join refused before completePendingJoin has no player yet: nothing to announce.
   if (player) {
     worldRoom.state.players.delete(sid);
-    try {
-      colyseusPlayers.dec();
-    } catch {
-      /* metric best-effort */
-    }
     if (mapId) {
       broadcastToMap(worldRoom, mapId, 'player_left', { id: sid });
     } else {

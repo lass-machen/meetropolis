@@ -23,6 +23,7 @@ import { handleChangeMap } from './handlers/mapSwitchHandler.js';
 import { performOnJoin } from './lifecycle/onJoin.js';
 import { createWorldAccess, type WorldAccessRegistry } from './lifecycle/worldAccess.js';
 import { performOnLeave } from './lifecycle/onLeave.js';
+import { releaseAllPlayerCounts } from './lifecycle/playerCount.js';
 import { startGuestExpiryInterval } from './lifecycle/guestExpiry.js';
 import { clearWorldAccessLeaseTimer } from './lifecycle/worldAccessLease.js';
 import { subscribeAccessRevocations } from './lifecycle/accessRevocation.js';
@@ -346,6 +347,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       }
     }
     this.pendingLeaves.clear();
+    // The cancelled leave timers never committed: release their sessions here.
+    releaseAllPlayerCounts(this);
     this.lastSeen.clear();
     this.playerTenantKey.clear();
     this.worldAccess.clear();

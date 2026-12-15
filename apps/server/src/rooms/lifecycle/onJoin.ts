@@ -1,5 +1,4 @@
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
 import type { Client } from '@colyseus/core';
 import { findExistingSession } from './ghostDetection.js';
@@ -8,6 +7,7 @@ import { completePendingJoin } from './onJoin.completion.js';
 import { evictSupersededJoin, takeOverExistingSessions } from '../handlers/sessionHandlers.js';
 import { hasNewerJoinAttempt, readJoinAttempt, rememberJoinAttempt } from './joinAttempt.js';
 import { requireWorldAuth } from './onAuth.js';
+import { releasePlayerCount } from './playerCount.js';
 import { clientStringForLog } from './logSafe.js';
 
 // Cancel any pending Graceful-Leave timers for the joining identity
@@ -31,11 +31,7 @@ function cancelPendingLeavesForIdentity(activeRooms: Set<WorldRoom>, joiningIden
         worldRoom.state.players.delete(sid);
         worldRoom.lastSeen.delete(sid);
         worldRoom.playerTenantKey.delete(sid);
-        try {
-          colyseusPlayers.dec();
-        } catch {
-          /* metric best-effort */
-        }
+        releasePlayerCount(worldRoom, sid);
         logger.info(
           '[WorldRoom] Graceful reconnect: cancelled pending leave for identity',
           clientStringForLog(joiningIdentity),

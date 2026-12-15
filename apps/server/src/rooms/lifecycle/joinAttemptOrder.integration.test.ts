@@ -12,6 +12,7 @@ import {
   type MatchmakeTestServer,
 } from '../../testUtils/matchmakeHarness.js';
 import { getActiveWorldRooms, type WorldRoom } from '../WorldRoom.js';
+import { colyseusPlayers } from '../../metrics.js';
 
 if (!process.env.DATABASE_URL) {
   throw new Error('joinAttemptOrder.integration.test.ts needs DATABASE_URL pointing at a migrated test database');
@@ -70,6 +71,29 @@ function worldRoom(): WorldRoom {
   return room;
 }
 
+async function playerGauge(): Promise<number> {
+  const metric = await colyseusPlayers.get();
+  return metric.values[0]?.value ?? 0;
+}
+
+// Lets every queued graceful leave commit (or prove that none is queued).
+async function settleLeaves(): Promise<void> {
+  const room = worldRoom();
+  await new Promise((resolve) => setTimeout(resolve, room.leaveGraceMs * 2));
+  await waitFor(() => room.pendingLeaves.size === 0, 'graceful leaves committed');
+}
+
+// The gauge counts every joined player once: after the stale or replaced
+// session is gone it shows the one live player, and after that player left and
+// the room was disposed it is back where the test started.
+async function expectGaugeAccounting(baseline: number, live: TrackedJoin): Promise<void> {
+  await settleLeaves();
+  expect(await playerGauge()).toBe(baseline + 1);
+  await live.room.leave(true);
+  await waitFor(() => getActiveWorldRooms().size === 0, 'world room disposed');
+  expect(await playerGauge()).toBe(baseline);
+}
+
 function expectSolePlayer(member: SeededMember, joined: TrackedJoin): void {
   const ids: string[] = [];
   worldRoom().state.players.forEach((player, sid) => {
@@ -109,6 +133,7 @@ afterAll(async () => {
 describe('world join attempt order with the real SDK', () => {
   it('rejects attempt 1 after attempt 2 without disturbing the newer room', async () => {
     const member = await seedWorldMember();
+    const baseline = await playerGauge();
     const newer = await join(member.token, instance, 2);
 
     // Refusal happens before JOIN_ROOM: the SDK rejects joinOrCreate with
@@ -119,11 +144,13 @@ describe('world join attempt order with the real SDK', () => {
     });
     await waitFor(() => worldRoom().clients.length === 1, 'stale client disconnected');
     expectSolePlayer(member, newer);
-    await newer.room.leave(true);
+    // The refused attempt was never counted, so its leave must not uncount anybody.
+    await expectGaugeAccounting(baseline, newer);
   });
 
   it('replaces its own predecessor with onError 4011 and onLeave 1000', async () => {
     const member = await seedWorldMember();
+    const baseline = await playerGauge();
     const older = await join(member.token, instance, 1);
     const newer = await join(member.token, instance, 2);
 
@@ -131,11 +158,13 @@ describe('world join attempt order with the real SDK', () => {
     expect(older.errors).toEqual([{ code: 4011, reason: 'join_attempt_superseded' }]);
     expect(older.leaves).toEqual([1000]);
     expectSolePlayer(member, newer);
-    await newer.room.leave(true);
+    // The replaced session is uncounted once, by the eviction, not again by its leave.
+    await expectGaugeAccounting(baseline, newer);
   });
 
   it('preserves onError 4007 and onLeave 1000 for takeover by another instance', async () => {
     const member = await seedWorldMember();
+    const baseline = await playerGauge();
     const older = await join(member.token, instance, 2);
     const newer = await join(member.token, otherInstance, 1);
 
@@ -143,6 +172,6 @@ describe('world join attempt order with the real SDK', () => {
     expect(older.errors).toEqual([{ code: 4007, reason: 'session_taken_over' }]);
     expect(older.leaves).toEqual([1000]);
     expectSolePlayer(member, newer);
-    await newer.room.leave(true);
+    await expectGaugeAccounting(baseline, newer);
   });
 });

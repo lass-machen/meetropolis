@@ -21,6 +21,7 @@ vi.mock('../utils/broadcastHelpers.js', () => ({
 
 import { evictSupersededJoin, takeOverExistingSessions } from './sessionHandlers.js';
 import { rememberJoinAttempt } from '../lifecycle/joinAttempt.js';
+import { countPlayerJoin, releasePlayerCount } from '../lifecycle/playerCount.js';
 import { colyseusPlayers } from '../../metrics.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import type { WorldRoom } from '../WorldRoom.js';
@@ -34,11 +35,7 @@ interface StatePlayer {
 function makeRoom(players: Array<{ sid: string; identity: string; mapId?: string; client?: Client }>): WorldRoom {
   const map = new Map<string, StatePlayer>();
   const clients: Client[] = [];
-  for (const p of players) {
-    map.set(p.sid, { identity: p.identity, mapId: p.mapId });
-    if (p.client) clients.push(p.client);
-  }
-  return {
+  const room = {
     state: { players: map },
     lastSeen: new Map<string, number>(),
     pendingLeaves: new Map(),
@@ -46,6 +43,13 @@ function makeRoom(players: Array<{ sid: string; identity: string; mapId?: string
     clients,
     broadcast: vi.fn(),
   } as unknown as WorldRoom;
+  for (const p of players) {
+    map.set(p.sid, { identity: p.identity, mapId: p.mapId });
+    // Every player in the state completed its join, which counted it once.
+    countPlayerJoin(room, p.sid);
+    if (p.client) clients.push(p.client);
+  }
+  return room;
 }
 
 function makeClient(sessionId: string): Client {
@@ -141,6 +145,9 @@ describe('ordered join session eviction', () => {
     expect(current.error).not.toHaveBeenCalled();
     expect(room.state.players.has('previous')).toBe(false);
     expect(room.state.players.has('current')).toBe(true);
+    expect(colyseusPlayers.dec).toHaveBeenCalledTimes(1);
+    // The kicked client's own leave commit releases again: still one decrement.
+    releasePlayerCount(room, 'previous');
     expect(colyseusPlayers.dec).toHaveBeenCalledTimes(1);
   });
 

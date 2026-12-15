@@ -1,12 +1,12 @@
 import type { Client } from '@colyseus/core';
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { broadcastBubbleState } from '../utils/bubbleHelpers.js';
 import { onPlayerLeaveZoneLock } from '../handlers/zoneLockHandler.js';
 import { trackLeave } from '../audioZones/runtime.js';
 import { isWorldAuth } from './onAuth.js';
+import { releasePlayerCount } from './playerCount.js';
 
 interface RoomMetadata {
   tenant?: string;
@@ -83,11 +83,9 @@ export function performOnLeave(room: WorldRoom, client: Client, code?: number): 
     room.lastSeen.delete(sessionId);
     room.pendingLeaves.delete(sessionId);
     room.playerTenantKey.delete(sessionId);
-    try {
-      colyseusPlayers.dec();
-    } catch (e) {
-      logger.debug('[WorldRoom] Failed to decrement colyseusPlayers metric', e);
-    }
+    // No-op when the session was never counted (a join refused before
+    // completePendingJoin) or an eviction already released it (4007, 4011).
+    releasePlayerCount(room, sessionId);
     // Zone lock cleanup
     onPlayerLeaveZoneLock(room, room.zoneLockState, sessionId);
     // H4: drop audio-zone membership and notify former islandmates.

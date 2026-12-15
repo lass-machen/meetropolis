@@ -18,7 +18,9 @@ vi.mock('../handlers/zoneLockHandler.js', () => ({ onPlayerLeaveZoneLock: vi.fn(
 vi.mock('../audioZones/runtime.js', () => ({ trackLeave: vi.fn() }));
 
 import { describeLeaveCode, performOnLeave } from './onLeave.js';
+import { countPlayerJoin, releasePlayerCount } from './playerCount.js';
 import { logger } from '../../logger.js';
+import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import type { Client } from '@colyseus/core';
 
@@ -50,6 +52,7 @@ function makeRoom(): WorldRoom {
     playerTenantKey: new Map(),
     bubbleGroups: {},
     zoneLockState: { locks: new Map() },
+    broadcast: vi.fn(),
     // Large grace so the commit timer never fires during the synchronous asserts.
     leaveGraceMs: 100000,
   } as unknown as WorldRoom;
@@ -90,6 +93,46 @@ describe('performOnLeave: presence scoped by the verified auth tenant (Finding 5
     expect(tenantFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ slug: 'default' }) }),
     );
+  });
+});
+
+describe('performOnLeave: player gauge', () => {
+  const client = { sessionId: 'sid-1', auth: undefined } as unknown as Client;
+
+  it('does not decrement for a session that was never counted (join refused before completion, 4011)', () => {
+    const room = makeRoom();
+    room.state.players.delete('sid-1');
+
+    performOnLeave(room, client, 1000);
+    vi.advanceTimersByTime(room.leaveGraceMs);
+
+    expect(room.pendingLeaves.size).toBe(0);
+    expect(colyseusPlayers.dec).not.toHaveBeenCalled();
+  });
+
+  it('decrements once when the leave of a counted session commits', () => {
+    const room = makeRoom();
+    countPlayerJoin(room, 'sid-1');
+
+    performOnLeave(room, client, 1000);
+    vi.advanceTimersByTime(room.leaveGraceMs);
+    performOnLeave(room, client, 1000);
+    vi.advanceTimersByTime(room.leaveGraceMs);
+
+    expect(colyseusPlayers.dec).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('does not decrement again for a session an eviction already released (4007, 4011)', () => {
+    const room = makeRoom();
+    countPlayerJoin(room, 'sid-1');
+    // What evictSession does before it kicks the client.
+    releasePlayerCount(room, 'sid-1');
+    room.state.players.delete('sid-1');
+
+    performOnLeave(room, client, 1000);
+    vi.advanceTimersByTime(room.leaveGraceMs);
+
+    expect(colyseusPlayers.dec).toHaveBeenCalledExactlyOnceWith(1);
   });
 });
 
