@@ -10,6 +10,8 @@ import type { LocalTrackState, TrackKind } from './types';
 const late = vi.hoisted(() => ({
   audio: undefined as ReturnType<typeof makeTrack> | undefined,
   video: undefined as ReturnType<typeof makeTrack> | undefined,
+  extra: undefined as ReturnType<typeof makeTrack> | undefined,
+  captureDelayMs: 15_000,
 }));
 
 vi.mock('../audio/buildAudioPipeline', () => ({
@@ -20,7 +22,10 @@ vi.mock('livekit-client', () => ({
   Room: class {
     localParticipant = makeFakeParticipant();
   },
-  createLocalTracks: () => new Promise((resolve) => setTimeout(() => resolve([late.video]), 15_000)),
+  createLocalTracks: () =>
+    new Promise((resolve) =>
+      setTimeout(() => resolve([late.video, ...(late.extra ? [late.extra] : [])]), late.captureDelayMs),
+    ),
 }));
 
 function makeTrack(kind: TrackKind) {
@@ -87,11 +92,39 @@ describe('late track publishing', () => {
     vi.stubEnv('VITE_CAM_PUBLISH_TIMEOUT_MS', undefined);
     late.audio = makeTrack('audio');
     late.video = makeTrack('video');
+    late.extra = undefined;
+    late.captureDelayMs = 15_000;
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
+  });
+
+  it.each(['microphone', 'camera'] as const)('stops late %s capture even when unpublishing rejects', async (kind) => {
+    const params = makePublishParams();
+    vi.mocked(params.room.localParticipant.unpublishTrack).mockRejectedValue(new Error('signal closed'));
+    await advancePastTimeout(kind === 'camera' ? publishCamera(params) : publishMicrophone(params), params.state);
+    const track = kind === 'camera' ? late.video : late.audio;
+    expect(track?.mediaStreamTrack.readyState).toBe('ended');
+    expect(track?.mediaStreamTrack.enabled).toBe(false);
+    expect(params.state.track).toBeNull();
+  });
+
+  it.each([0, 15_000])('stops all built camera tracks on publish failure (capture delay %s)', async (delay) => {
+    late.captureDelayMs = delay;
+    late.extra = makeTrack('audio');
+    const params = makePublishParams({ publishRejects: true });
+    const publish = publishCamera(params);
+    if (delay === 0) {
+      await Promise.all([expect(publish).rejects.toThrow('publish failed'), vi.advanceTimersByTimeAsync(1)]);
+    } else {
+      await advancePastTimeout(publish, params.state);
+    }
+    expect(late.video?.mediaStreamTrack.readyState).toBe('ended');
+    expect(late.extra.mediaStreamTrack.readyState).toBe('ended');
+    expect(params.state.track).toBeNull();
+    expect(params.state.published).toBe(false);
   });
 
   it('discards a microphone that publishes after the timeout', async () => {
