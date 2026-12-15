@@ -4,6 +4,7 @@ import { expect, test } from '../fixtures';
 import type { RoomUsersFactory, TestStackEnv } from '../fixtures';
 import { appRouteUrl, waitForParticipant } from '../fixtures/helpers';
 import { installMediaFlowObserver, readMediaFlowSnapshot } from './mediaFlow';
+import { unmutedAudioForIdentity } from './remoteAudio';
 
 test.describe.configure({ mode: 'default', timeout: 150_000 });
 
@@ -65,17 +66,8 @@ async function liveKitPeerStates(page: Page): Promise<string[]> {
   return snapshot.peers.map((peer) => `${peer.connectionState}/${peer.selectedPair?.state ?? 'no selected pair'}`);
 }
 
-async function unmutedRemoteAudio(page: Page): Promise<Array<{ participantSid: string; trackId: string }>> {
-  return page.locator('audio[data-av-remote]').evaluateAll((elements: HTMLAudioElement[]) =>
-    elements.flatMap((audio) => {
-      if (!(audio.srcObject instanceof MediaStream)) return [];
-      // LiveKit also disables the receiver track when the publisher mutes it.
-      return audio.srcObject
-        .getAudioTracks()
-        .filter((track) => track.readyState === 'live' && track.enabled && !track.muted)
-        .map((track) => ({ participantSid: audio.dataset['avRemote'] ?? '', trackId: track.id }));
-    }),
-  );
+async function unmutedRemoteAudio(page: Page, senderIdentity: string) {
+  return page.locator('audio[data-av-remote]').evaluateAll(unmutedAudioForIdentity, senderIdentity);
 }
 
 async function joinNearbyUsers(roomUsers: RoomUsersFactory, stack: TestStackEnv, captureDelayMs: number) {
@@ -145,9 +137,9 @@ for (const { title, captureDelayMs, dndDelayMs, settleMs, dndBeforeCapture } of 
       `Sender at measurement ${measuredAt - clickedAt} ms (${measuredAt - captureAt} ms after capture, DND active at ${dndAt - clickedAt} ms): mic=${await mic.getAttribute('title')}, DND=${await dndOn.getAttribute('title')}`,
     );
 
-    // The sender is the only other participant and the only one publishing audio.
+    // Parallel OSS tests share the room; measure only this test's sender.
     expect(
-      await unmutedRemoteAudio(listener.page),
+      await unmutedRemoteAudio(listener.page, sender.user.userId),
       'Listener must receive no unmuted microphone track from sender with DND on',
     ).toEqual([]);
   });
