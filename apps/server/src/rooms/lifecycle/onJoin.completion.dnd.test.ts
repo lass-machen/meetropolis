@@ -310,3 +310,18 @@ it('persists the admitted join DND for its verified login and tenant', async () 
     }),
   );
 });
+
+it('completes the join while the durable DND write is still pending', async () => {
+  const { room } = makeRoom();
+  const client = { sessionId: 'slow-write' } as Client;
+  client.send = vi.fn();
+  client.view = fakeView() as Client['view'];
+  registerJoin(room, client.sessionId, 'user-1');
+  dndWrites.upsert.mockReturnValueOnce(new Promise(() => {}));
+  const joined = completePendingJoin(room, client, baseOptions({ dnd: true }), 'user-1', fakePlayerClass).then(
+    () => 'joined' as const,
+  );
+  const timeout = new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 500));
+  expect(await Promise.race([joined, timeout])).toBe('joined');
+  expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, 'slow-write');
+});
