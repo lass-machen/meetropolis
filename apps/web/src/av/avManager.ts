@@ -126,6 +126,7 @@ export class AVManager implements Disposable {
 
     // Initialize track manager
     this.trackManager = new TrackManager({
+      isDND: () => this.dnd.enabled,
       getRoom: () => this.stateMachine.room,
       isSignalOpen: () => this.isSignalOpen(),
       onTrackPublished: () => this.handleTrackPublished(),
@@ -198,6 +199,7 @@ export class AVManager implements Disposable {
 
     // Initialize screenshare
     this.screenshare = new Screenshare({
+      isDND: () => this.dnd.enabled,
       getRoom: () => this.stateMachine.room,
       isSignalOpen: () => this.isSignalOpen(),
       ensureConnected: () => this.connectionManager.ensureConnected(),

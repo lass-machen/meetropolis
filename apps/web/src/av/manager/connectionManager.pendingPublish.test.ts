@@ -77,6 +77,26 @@ function makeDeps(overrides: Partial<ConnectionManagerDeps> = {}): ConnectionMan
   };
 }
 
+function makeManager(deps: ConnectionManagerDeps) {
+  return new ConnectionManager(
+    {
+      baseUrl: 'http://localhost:2568',
+      identity: 'me',
+      displayName: 'Me',
+      useVideo: true,
+      connectionTimeoutMs: 25000,
+      signalPingIntervalMs: 5000,
+      signalPingTimeoutMs: 3000,
+      maxReconnectAttempts: 10,
+      reconnectBaseDelayMs: 1000,
+      reconnectMaxDelayMs: 30000,
+      maxVideoSubscriptions: 6,
+      videoRetentionMs: 8000,
+    },
+    deps,
+  );
+}
+
 describe('ConnectionManager pending publish failures', () => {
   it('switchTo resolves when publishPendingTracks rejects and does not dispatch ERROR', async () => {
     const room = makeFakeRoom();
@@ -136,5 +156,26 @@ describe('ConnectionManager pending publish failures', () => {
     await expect(manager.switchTo('world')).resolves.toBeUndefined();
     expect(publishPendingTracks).toHaveBeenCalledTimes(1);
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'ERROR' }));
+  });
+});
+
+describe('ConnectionManager screenshare reconnect', () => {
+  it.each([true, false])('restores a desired screenshare only outside DND (DND=%s)', async (dnd) => {
+    const handlers = new Map<string, () => void>();
+    const room = makeFakeRoom();
+    room.on.mockImplementation((event: string, handler: () => void) => {
+      handlers.set(event, handler);
+    });
+    vi.mocked(joinLivekitRoom).mockResolvedValue(room as never);
+    const deps = makeDeps();
+    deps.dnd = { ...deps.dnd, enabled: dnd };
+    deps.screenshare = { ...deps.screenshare, desiredSharing: true };
+    const manager = makeManager(deps);
+    await manager.switchTo('world');
+    const reconnected = handlers.get('reconnected');
+    expect(reconnected).toBeDefined();
+    reconnected?.();
+    expect(deps.screenshare.start).toHaveBeenCalledTimes(dnd ? 0 : 1);
+    manager.dispose();
   });
 });

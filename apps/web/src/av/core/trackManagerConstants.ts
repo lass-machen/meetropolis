@@ -4,6 +4,7 @@ import type { LocalTrackState } from './types';
 export interface TrackManagerDeps {
   getRoom: () => Room | null;
   isSignalOpen: () => boolean;
+  isDND: () => boolean;
   onTrackPublished: () => void;
   onAllTracksUnpublished: () => void;
   ensureConnected: () => Promise<void>;

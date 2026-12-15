@@ -20,6 +20,7 @@ describe('TrackManager microphone permission denied (no room)', () => {
     const ensureConnected = vi.fn(async () => {});
 
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => null,
       isSignalOpen: () => false,
       onTrackPublished: vi.fn(),

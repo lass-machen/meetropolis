@@ -233,6 +233,7 @@ describe('DoNotDisturb', () => {
     it('with stopMicOnMute=true (default), DND-enable soft-mutes instantly and preserves the publication', async () => {
       const room = makeRoom();
       const tm = new TrackManager({
+        isDND: () => false,
         getRoom: () => room,
         isSignalOpen: () => true,
         onTrackPublished: vi.fn(),
@@ -260,6 +261,7 @@ describe('DoNotDisturb', () => {
     it('with stopMicOnMute=true (default), DND-disable within the grace window soft-unmutes the same track', async () => {
       const room = makeRoom();
       const tm = new TrackManager({
+        isDND: () => false,
         getRoom: () => room,
         isSignalOpen: () => true,
         onTrackPublished: vi.fn(),
@@ -290,6 +292,7 @@ describe('DoNotDisturb', () => {
 
       const room = makeRoom();
       const tm = new TrackManager({
+        isDND: () => false,
         getRoom: () => room,
         isSignalOpen: () => true,
         onTrackPublished: vi.fn(),

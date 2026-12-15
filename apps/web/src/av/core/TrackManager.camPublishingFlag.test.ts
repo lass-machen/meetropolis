@@ -43,6 +43,7 @@ function makeRoom() {
 
 function makeManager(room: any) {
   return new TrackManager({
+    isDND: () => false,
     getRoom: () => room,
     isSignalOpen: () => true,
     onTrackPublished: vi.fn(),

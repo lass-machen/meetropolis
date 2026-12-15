@@ -48,6 +48,7 @@ function makeDeps() {
   };
   const room = { localParticipant } as never;
   const deps: ScreenshareDeps = {
+    isDND: () => false,
     getRoom: () => room,
     isSignalOpen: () => true,
     ensureConnected: async () => {},

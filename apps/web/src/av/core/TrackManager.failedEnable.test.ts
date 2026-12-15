@@ -30,6 +30,7 @@ function makeManagerWithStalledPublish() {
   const publishTrack = vi.mocked(room.localParticipant.publishTrack);
   publishTrack.mockReturnValueOnce(new Promise(() => {}));
   const manager = new TrackManager({
+    isDND: () => false,
     getRoom: () => room,
     isSignalOpen: () => true,
     onTrackPublished: vi.fn(),

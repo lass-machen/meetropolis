@@ -326,7 +326,7 @@ export class ConnectionManager implements Disposable {
         this.deps.trackManager.publishPendingTracks().catch(() => {});
       }
       // Restore screenshare if it was active before disconnect
-      if (this.deps.screenshare.desiredSharing && !this.deps.screenshare.isSharing) {
+      if (!this.deps.dnd.enabled && this.deps.screenshare.desiredSharing && !this.deps.screenshare.isSharing) {
         AVLogger.info('screenshare.restore_after_reconnect');
         this.deps.screenshare.start().catch((err) => {
           AVLogger.warn('screenshare.restore_failed', { error: String(err) });
@@ -402,7 +402,7 @@ export class ConnectionManager implements Disposable {
             this.deps.trackManager.publishPendingTracks().catch(() => {});
           }
           // Restore screenshare if it was active before disconnect
-          if (this.deps.screenshare.desiredSharing && !this.deps.screenshare.isSharing) {
+          if (!this.deps.dnd.enabled && this.deps.screenshare.desiredSharing && !this.deps.screenshare.isSharing) {
             AVLogger.info('screenshare.restore_after_reconnect');
             this.deps.screenshare.start().catch((err) => {
               AVLogger.warn('screenshare.restore_failed', { error: String(err) });
