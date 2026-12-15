@@ -42,15 +42,24 @@ it('reconciles mismatches only for session-bound users who retain tenant access'
   vi.stubEnv('LIVEKIT_API_KEY', 'test-key');
   vi.stubEnv('LIVEKIT_API_SECRET', 'test-secret');
   mocks.listRooms.mockResolvedValue([{ name: 'acme:world' }]);
-  const users = ['deny', 'restore', 'matching', 'absent', 'removed', 'expired'];
-  mocks.listParticipants.mockResolvedValue(users.map((user) => participant(user, user !== 'restore')));
+  const users = ['deny', 'restore', 'matching', 'absent', 'removed', 'expired', 'ceiling'];
+  mocks.listParticipants.mockResolvedValue(
+    users.map((user) => {
+      const next = participant(user, user !== 'restore' && user !== 'ceiling');
+      if (user === 'ceiling') next.metadata = JSON.stringify({ ...JSON.parse(next.metadata), canPublish: false });
+      return next;
+    }),
+  );
   globalThis.activeWorldRooms = new Set([
     {
       state: {
         players: new Map(
           users
             .filter((user) => user !== 'absent')
-            .map((user) => [user, { identity: user, dnd: user !== 'restore' && user !== 'matching', isNpc: false }]),
+            .map((user) => [
+              user,
+              { identity: user, dnd: user !== 'restore' && user !== 'matching' && user !== 'ceiling', isNpc: false },
+            ]),
         ),
       },
       worldAccess: { entryFor: (sid: string) => ({ userId: sid, tenantSlug: 'acme', authSessionId: sid }) },
@@ -62,9 +71,15 @@ it('reconciles mismatches only for session-bound users who retain tenant access'
       findUnique: vi.fn().mockResolvedValue(null),
     },
     session: {
-      findMany: vi
-        .fn()
-        .mockResolvedValue(users.filter((user) => user !== 'expired').map((user) => ({ id: user, userId: user }))),
+      findMany: vi.fn().mockResolvedValue(
+        users
+          .filter((user) => user !== 'expired')
+          .map((user) => ({
+            id: user,
+            userId: user,
+            avDoNotDisturb: user === 'absent' ? [{ tenantId: 'tenant' }] : [],
+          })),
+      ),
     },
     membership: {
       findUnique: vi.fn((args: { where: { tenantId_userId: { userId: string } } }) =>
@@ -78,6 +93,7 @@ it('reconciles mismatches only for session-bound users who retain tenant access'
     expect(mocks.request.mock.calls).toEqual([
       ['acme', 'deny'],
       ['acme', 'restore'],
+      ['acme', 'absent'],
     ]);
     expect(mocks.remove.mock.calls).toEqual([
       ['acme:world', 'expired'],

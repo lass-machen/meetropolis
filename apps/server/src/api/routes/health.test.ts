@@ -535,3 +535,13 @@ it.each([true, false])(
     );
   },
 );
+
+it('pins the pre-H4 publish ceiling in participant metadata', async () => {
+  const prisma = fakePrisma();
+  getTenantFromReqMock.mockReturnValue({ id: 'tenant-1', slug: 'acme' });
+  validateTenantSessionFreshMock.mockResolvedValue(allowedSession('user-real', 'tenant-1'));
+  setWorldPresence({ userId: 'user-real', tenantId: 'tenant-1', tenantSlug: 'acme' });
+  await handleLivekitToken(prisma, fakeReq({ roomName: 'world', identity: 'user-real', canPublish: true }), fakeRes());
+  const call = createLivekitTokenMock.mock.calls[0]?.[0] as { metadata: string };
+  expect(JSON.parse(call.metadata)).toMatchObject({ canPublish: false });
+});

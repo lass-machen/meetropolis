@@ -25,7 +25,9 @@ function fixture(canPublish = true) {
       canUpdateMetadata: true,
     }),
   });
-  const getParticipant = vi.fn(() => Promise.resolve(participant as ParticipantInfo | null));
+  const getParticipant = vi.fn((_room: string, _identity: string) =>
+    Promise.resolve(participant as ParticipantInfo | null),
+  );
   const updatePermission = vi.fn(
     (_room: string, _identity: string, permission: ParticipantPermission): Promise<'updated' | 'absent'> => {
       participant.permission = permission;
@@ -177,7 +179,7 @@ describe('DND publish enforcer', () => {
     await vi.advanceTimersByTimeAsync(999);
     expect(admin.getParticipant).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(admin.getParticipant).toHaveBeenCalledTimes(2);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(3);
     expect(admin.participant.permission!.canPublish).toBe(false);
     expect(logger.info).toHaveBeenCalledTimes(1);
     expect(sync.pendingCount()).toBe(0);
@@ -200,7 +202,7 @@ describe('DND publish enforcer', () => {
     sync.request('acme', 'user');
     release();
     await flush();
-    expect(admin.getParticipant).toHaveBeenCalledTimes(2);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(4);
     expect(admin.participant.permission!.canPublish).toBe(true);
     expect(admin.updatePermission).toHaveBeenCalledTimes(2);
   });
@@ -212,18 +214,20 @@ describe('DND publish enforcer', () => {
     await flush();
     sync.request('acme', 'user');
     await flush();
-    expect(admin.getParticipant).toHaveBeenCalledTimes(2);
+    expect(admin.getParticipant).toHaveBeenCalledTimes(3);
     expect(admin.participant.permission!.canPublish).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('leaves undecided participants untouched', async () => {
+  it('retries asynchronous policy failures without changing permissions', async () => {
     const admin = fixture();
-    const sync = enforcer(admin, { resolve: () => null });
+    const sync = enforcer(admin, {
+      resolve: () => Promise.reject(new Error('database offline')),
+    });
     sync.request('acme', 'user');
     await flush();
     expect(admin.getParticipant).toHaveBeenCalledTimes(1);
     expect(admin.updatePermission).not.toHaveBeenCalled();
-    expect(sync.pendingCount()).toBe(0);
+    expect(sync.pendingCount()).toBe(1);
   });
   it('ignores every reserved identity', async () => {
     const admin = fixture();
@@ -275,4 +279,66 @@ describe('DND publish enforcer', () => {
     expect(admin.getParticipant).toHaveBeenCalledTimes(2);
     expect(sync.pendingCount()).toBe(0);
   });
+});
+
+it('never restores publishing above the token endpoint ceiling', async () => {
+  const admin = fixture(false);
+  admin.participant.metadata = JSON.stringify({ sessionRef: avSessionRef('login'), canPublish: false });
+  const sync = enforcer(admin, { resolve: () => false });
+  sync.request('acme', 'user');
+  await flush();
+  expect(admin.participant.permission?.canPublish).toBe(false);
+  expect(admin.updatePermission).not.toHaveBeenCalled();
+});
+
+it('repairs a successor that joins during a permission write using its own session decision', async () => {
+  const admin = fixture();
+  admin.participant.sid = 'old';
+  const successor = new ParticipantInfo({
+    sid: 'new',
+    metadata: avSessionMetadata('successor'),
+    permission: new ParticipantPermission({ canPublish: false }),
+  });
+  admin.updatePermission.mockImplementationOnce(() => {
+    admin.getParticipant.mockResolvedValue(successor);
+    return Promise.resolve('updated');
+  });
+  const sync = enforcer(admin, { resolve: (_slug, _identity, ref) => ref === avSessionRef('login') });
+  sync.request('acme', 'user');
+  await flush();
+  expect(admin.updatePermission).toHaveBeenLastCalledWith(
+    'acme:world',
+    'user',
+    expect.objectContaining({ canPublish: true }),
+  );
+  expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: 'av.dnd_publish_sid_changed' }));
+});
+
+it('serves high-priority waiters first and evicts a waiting normal entry on overload', async () => {
+  const admin = fixture();
+  let release!: () => void;
+  admin.getParticipant.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve(null);
+      }),
+  );
+  const sync = enforcer(admin, { maxConcurrent: 1, maxEntries: 3, absentRecheckMs: [] });
+  sync.request('acme', 'active');
+  sync.request('acme', 'normal-1');
+  sync.request('acme', 'normal-2');
+  const accepted = sync.request('acme', 'urgent', 'high');
+  await flush();
+  release();
+  expect(accepted).toBe(true);
+  await flush();
+  expect(admin.getParticipant.mock.calls.map((call) => call[1])).toEqual(['active', 'urgent', 'urgent', 'normal-2']);
+});
+
+it('admits urgent work even when every capacity entry is active or high priority', async () => {
+  const admin = fixture();
+  const sync = enforcer(admin, { maxEntries: 1 });
+  sync.request('acme', 'first', 'high');
+  expect(sync.request('acme', 'second', 'high')).toBe(true);
+  await flush();
 });

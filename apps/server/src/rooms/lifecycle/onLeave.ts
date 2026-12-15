@@ -77,7 +77,8 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
   const timer = setTimeout(() => {
     // Cleanup state + auxiliary maps
     room.state.players.delete(sessionId);
-    if (tenantSlug && userId) requestDndPublishSync(tenantSlug, userId);
+    if (tenantSlug && userId && !requestDndPublishSync(tenantSlug, userId))
+      logger.warn({ event: 'av.dnd_publish_request_rejected', source: 'leave', tenantSlug, userId });
     room.lastSeen.delete(sessionId);
     room.pendingLeaves.delete(sessionId);
     room.playerTenantKey.delete(sessionId);

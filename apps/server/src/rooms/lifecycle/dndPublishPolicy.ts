@@ -1,4 +1,5 @@
 import type { WorldRoom } from '../WorldRoom.js';
+import { dndPrisma } from './dndPersistence.js';
 import { avSessionRefMatches } from './avSessionRef.js';
 
 /**
@@ -8,7 +9,7 @@ import { avSessionRefMatches } from './avSessionRef.js';
  * re-asserted on every join). This module turns that state into the publish
  * decision for one LiveKit participant: a participant whose world presence is
  * in DND must not publish microphone, camera or screen share, whatever its
- * client does. It is pure over the live room registry and never touches
+ * client does. It reads the registry and durable login state, never
  * LiveKit itself (see dndPublishEnforcer.ts).
  */
 
@@ -58,22 +59,34 @@ export function collectDndPresences(
 }
 
 /**
- * DND state that governs one LiveKit participant, or null when no world
- * presence decides it (the participant is then left as it is).
- *
- * The participant's session reference (its metadata, written by the server)
- * names the login session that minted its token. Presences of that session
- * decide; without such a presence, every presence of the user does. Either
- * way a single presence in DND is enough: the policy fails closed.
+ * Local presences decide only for their own login. Absence alone must not
+ * revoke tracks: presence is process-local, and another process or a restart
+ * would otherwise erase every user's tracks through SetPermission.
+ * Database errors propagate to the enforcer's bounded retry.
  */
-export function resolveParticipantDnd(presences: DndPresence[], sessionRef: string | null): boolean | null {
-  if (presences.length === 0) return null;
-  const bound =
-    sessionRef === null
-      ? []
-      : presences.filter(
-          (presence) => presence.authSessionId && avSessionRefMatches(sessionRef, presence.authSessionId),
-        );
-  const deciding = bound.length > 0 ? bound : presences;
-  return deciding.some((presence) => presence.dnd);
+export async function resolveParticipantDnd(
+  presences: DndPresence[],
+  sessionRef: string | null,
+  loadSessionDnd: () => Promise<boolean> = () => Promise.resolve(true),
+): Promise<boolean> {
+  if (sessionRef === null) return true;
+  const bound = presences.filter(
+    (presence) => presence.authSessionId && avSessionRefMatches(sessionRef, presence.authSessionId),
+  );
+  return bound.length > 0 ? bound.some((presence) => presence.dnd) : loadSessionDnd();
+}
+
+/** One query binds a live login and its durable tenant-specific DND state. */
+export async function resolveDndPublish(tenantSlug: string, userId: string, ref: string | null): Promise<boolean> {
+  return resolveParticipantDnd(collectDndPresences(tenantSlug, userId), ref, async () => {
+    const sessions = await dndPrisma().session.findMany({
+      where: { userId, expiresAt: { gt: new Date() } },
+      select: {
+        id: true,
+        avDoNotDisturb: { where: { tenant: { slug: tenantSlug } }, select: { tenantId: true } },
+      },
+    });
+    const session = sessions.find((row) => ref !== null && avSessionRefMatches(ref, row.id));
+    return !session || session.avDoNotDisturb.length > 0;
+  });
 }

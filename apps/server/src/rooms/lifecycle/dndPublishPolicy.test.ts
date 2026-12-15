@@ -41,13 +41,13 @@ describe('DND publish policy', () => {
       expect(collectDndPresences('acme', 'user', [room(overrides)])).toEqual([]);
     },
   );
-  it('leaves a participant without a presence undecided', () => {
-    expect(resolveParticipantDnd([], null)).toBeNull();
+  it('fails closed without a session reference', async () => {
+    expect(await resolveParticipantDnd([], null)).toBe(true);
     expect(collectDndPresences('acme', 'user')).toEqual([]);
   });
-  it('lets the bound login decide rather than a different DND login', () => {
+  it('lets the bound login decide rather than a different DND login', async () => {
     expect(
-      resolveParticipantDnd(
+      await resolveParticipantDnd(
         [
           { dnd: false, authSessionId: 'bound' },
           { dnd: true, authSessionId: 'other' },
@@ -56,9 +56,9 @@ describe('DND publish policy', () => {
       ),
     ).toBe(false);
   });
-  it('fails closed across multiple presences of the bound login', () => {
+  it('fails closed across multiple presences of the bound login', async () => {
     expect(
-      resolveParticipantDnd(
+      await resolveParticipantDnd(
         [
           { dnd: false, authSessionId: 'bound' },
           { dnd: true, authSessionId: 'bound' },
@@ -67,16 +67,7 @@ describe('DND publish policy', () => {
       ),
     ).toBe(true);
   });
-  it.each([null, avSessionRef('missing')])('uses OR when no login binds: %s', (ref) => {
-    expect(
-      resolveParticipantDnd(
-        [
-          { dnd: false, authSessionId: null },
-          { dnd: true, authSessionId: 'other' },
-        ],
-        ref,
-      ),
-    ).toBe(true);
-    expect(resolveParticipantDnd([{ dnd: false, authSessionId: null }], ref)).toBe(false);
+  it.each([null, avSessionRef('missing')])('fails closed when no login binds: %s', async (ref) => {
+    expect(await resolveParticipantDnd([{ dnd: false, authSessionId: 'other' }], ref)).toBe(true);
   });
 });

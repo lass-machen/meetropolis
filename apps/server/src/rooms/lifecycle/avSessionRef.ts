@@ -63,10 +63,10 @@ export function avSessionRef(sessionId: string): string {
 
 /**
  * Metadata written into the LiveKit token. It carries the reference and
- * nothing else - no session id, no token, no token hash.
+ * the publish ceiling, never a session id, token or token hash.
  */
-export function avSessionMetadata(sessionId: string): string {
-  return JSON.stringify({ sessionRef: avSessionRef(sessionId) });
+export function avSessionMetadata(sessionId: string, canPublish = true): string {
+  return JSON.stringify({ sessionRef: avSessionRef(sessionId), canPublish });
 }
 
 /**
@@ -101,4 +101,17 @@ export function avSessionRefMatches(ref: string, sessionId: string): boolean {
 export function isReservedAvIdentity(identity: string): boolean {
   if (identity === RESERVED_PROBE_IDENTITY) return true;
   return RESERVED_IDENTITY_PREFIXES.some((prefix) => identity.startsWith(prefix));
+}
+
+/** Old participants have no ceiling field; malformed explicit ceilings fail closed. */
+export function readAvPublishCeiling(metadata: string | undefined): boolean {
+  if (!metadata) return true;
+  try {
+    const parsed: unknown = JSON.parse(metadata);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return true;
+    const ceiling = (parsed as Record<string, unknown>).canPublish;
+    return ceiling === undefined || ceiling === true;
+  } catch {
+    return true;
+  }
 }

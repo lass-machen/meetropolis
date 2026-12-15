@@ -4,7 +4,7 @@ import { hasTenantAccess } from '../../api/utils/tenantMembership.js';
 import type { PrismaClient } from '../../generated/prisma/index.js';
 import { TRANSCRIBER_IDENTITY } from '../audioZones/islandAttributes.js';
 import { mapLivekitUrlToHttp } from '../audioZones/livekitAdmin.js';
-import { avSessionRefMatches, readAvSessionRef } from './avSessionRef.js';
+import { avSessionRefMatches, readAvSessionRef, readAvPublishCeiling } from './avSessionRef.js';
 import { requestDndPublishSync } from './dndPublishEnforcer.js';
 import { collectDndPresences, resolveParticipantDnd } from './dndPublishPolicy.js';
 import { enqueueAvRevocation, ensureAvPendingRevocations } from './avPendingRevocations.js';
@@ -35,6 +35,8 @@ interface UserCheck {
   ref: string;
   slug: string;
   canPublish: boolean;
+  publishCeiling: boolean;
+  sessionDnd?: boolean;
 }
 
 interface RoundRemoval {
@@ -139,6 +141,7 @@ function classifyParticipants(
           ref,
           slug,
           canPublish: participant.permission?.canPublish ?? true,
+          publishCeiling: readAvPublishCeiling(participant.metadata),
         });
     }
   }
@@ -174,19 +177,21 @@ async function withoutLiveSession(
   const now = new Date();
   const rows = await prisma.session.findMany({
     where: { userId: { in: [...new Set(checks.map((check) => check.identity))] }, expiresAt: { gt: now } },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, avDoNotDisturb: { select: { tenantId: true } } },
   });
-  const byUser = new Map<string, string[]>();
+  const byUser = new Map<string, typeof rows>();
   for (const row of rows) {
     const known = byUser.get(row.userId);
-    if (known) known.push(row.id);
-    else byUser.set(row.userId, [row.id]);
+    if (known) known.push(row);
+    else byUser.set(row.userId, [row]);
   }
   const matched: UserCheck[] = [];
   const removals: RoundRemoval[] = [];
   for (const check of checks) {
     const sessions = byUser.get(check.identity) ?? [];
-    if (sessions.some((sessionId) => avSessionRefMatches(check.ref, sessionId))) matched.push(check);
+    const session = sessions.find((row) => avSessionRefMatches(check.ref, row.id));
+    if (session)
+      matched.push({ ...check, sessionDnd: session.avDoNotDisturb.some((row) => row.tenantId === check.tenantId) });
     else removals.push({ roomName: check.roomName, identity: check.identity });
   }
   return { matched, removals };
@@ -201,12 +206,21 @@ async function withoutTenantAccess(prisma: ReconcilerPrisma, checks: UserCheck[]
 }
 
 /** Repair DND drift only after session and tenant access have both been proven. */
-function reconcileDndPublish(checks: UserCheck[], tenantRemovals: RoundRemoval[]): void {
+async function reconcileDndPublish(checks: UserCheck[], tenantRemovals: RoundRemoval[]): Promise<void> {
   const removed = new Set(tenantRemovals.map(({ roomName, identity }) => JSON.stringify([roomName, identity])));
   for (const check of checks) {
     if (removed.has(JSON.stringify([check.roomName, check.identity]))) continue;
-    const dnd = resolveParticipantDnd(collectDndPresences(check.slug, check.identity), check.ref);
-    if (dnd !== null && check.canPublish === dnd) requestDndPublishSync(check.slug, check.identity);
+    const dnd = await resolveParticipantDnd(collectDndPresences(check.slug, check.identity), check.ref, () =>
+      Promise.resolve(check.sessionDnd ?? true),
+    );
+    const desired = check.publishCeiling && !dnd;
+    if (check.canPublish !== desired && !requestDndPublishSync(check.slug, check.identity))
+      logger.warn({
+        event: 'av.dnd_publish_request_rejected',
+        source: 'reconciler',
+        tenantSlug: check.slug,
+        identity: check.identity,
+      });
   }
 }
 
@@ -239,7 +253,7 @@ async function runReconcileRound(prisma: ReconcilerPrisma): Promise<void> {
     removals.push(...sessionRemovals);
     const tenantRemovals = await withoutTenantAccess(prisma, matched);
     removals.push(...tenantRemovals);
-    reconcileDndPublish(matched, tenantRemovals);
+    await reconcileDndPublish(matched, tenantRemovals);
     for (const removal of removals) enqueueAvRevocation(removal.roomName, removal.identity);
     logger.info({
       event: 'av.reconcile_round',

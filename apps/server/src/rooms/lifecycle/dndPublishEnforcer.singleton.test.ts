@@ -55,7 +55,7 @@ function world(): WorldRoom {
 it('lazily uses the admin API with cloned permissions and no metadata replacement', async () => {
   expect(current.requestDndPublishSync('acme', 'user')).toBe(true);
   await vi.advanceTimersByTimeAsync(0);
-  expect(mocks.construct).toHaveBeenCalledWith('https://sfu.invalid', 'test-key', 'test-secret', { requestTimeout: 5 });
+  expect(mocks.construct).toHaveBeenCalledWith('https://sfu.invalid', 'test-key', 'test-secret', { requestTimeout: 3 });
   expect(mocks.get).toHaveBeenCalledWith('acme:world', 'user');
   expect(mocks.update).toHaveBeenCalledWith('acme:world', 'user', {
     permission: expect.objectContaining({ canPublish: false, canPublishData: true }),
@@ -69,7 +69,7 @@ it.each([{ code: 'not_found' }, { status: 404 }])('maps absence to delayed reche
   await vi.advanceTimersByTimeAsync(999);
   expect(mocks.get).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
-  expect(mocks.get).toHaveBeenCalledTimes(2);
+  expect(mocks.get).toHaveBeenCalledTimes(3);
   expect(mocks.update).toHaveBeenCalledTimes(1);
 });
 
@@ -118,5 +118,5 @@ it('takes the verified tenant and user from the world entry and skips NPCs and m
   for (const identity of ['npc-agent', 'svc-transcriber', 'probe'])
     expect(current.requestDndPublishSync('acme', identity)).toBe(false);
   await vi.advanceTimersByTimeAsync(0);
-  expect(mocks.get).toHaveBeenCalledTimes(1);
+  expect(mocks.get).toHaveBeenCalledTimes(2);
 });

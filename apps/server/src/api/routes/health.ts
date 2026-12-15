@@ -17,7 +17,7 @@ import { validateTenantSessionFresh } from '../utils/sessionAuth.js';
 import { readAuthCookie, readBearerToken } from '../../types/authShapes.js';
 import { evaluateTranscriptionGate } from '../../rooms/lifecycle/transcriptionGate.js';
 import { avSessionMetadata, avSessionRef, isReservedAvIdentity } from '../../rooms/lifecycle/avSessionRef.js';
-import { collectDndPresences, resolveParticipantDnd } from '../../rooms/lifecycle/dndPublishPolicy.js';
+import { resolveDndPublish } from '../../rooms/lifecycle/dndPublishPolicy.js';
 import { isAvWorldPresenceCurrent, resolveAvWorldPresence } from '../../rooms/lifecycle/avWorldPresence.js';
 
 function handleHealth(_req: express.Request, res: express.Response): void {
@@ -269,15 +269,14 @@ export async function handleLivekitToken(
     });
     if (!worldProof) return respondWorldSessionRequired(res, 'livekit.token.no_world_presence', corrId);
     // Enforce world DND when minting too, so reconnects cannot publish before the admin sync.
-    const dnd =
-      resolveParticipantDnd(collectDndPresences(tenant.slug, identity), avSessionRef(resolved.sessionId)) === true;
+    const dnd = await resolveDndPublish(tenant.slug, identity, avSessionRef(resolved.sessionId));
     if (dnd) logger.info({ event: 'livekit.token.dnd_publish_denied', correlationId: corrId || undefined, identity });
     const effectiveCanPublish = resolveEffectiveCanPublish(canPublish, zonePrivacyVersion, identity, corrId);
     const token = await createLivekitToken({
       roomName: `${tenant.slug}:${roomName}`,
       identity,
       accessExpiresAt: membership?.expiresAt ?? null,
-      metadata: avSessionMetadata(resolved.sessionId),
+      metadata: avSessionMetadata(resolved.sessionId, effectiveCanPublish ?? true),
       name,
       canPublish: dnd ? false : effectiveCanPublish,
       canPublishData: true,
