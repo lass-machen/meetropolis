@@ -22,7 +22,12 @@ vi.mock('../../metrics.js', () => ({
 // Arg-aware stubs so the same mock serves the guest-expiry short-circuit AND
 // resolveInitialMap's tenant-scoped lookups.
 type FindArgs = { where?: { id?: string; name?: string; slug?: string } };
+const dndWrites = vi.hoisted(() => ({
+  upsert: vi.fn().mockResolvedValue({}),
+  deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+}));
 const fakePrisma = {
+  sessionAvDoNotDisturb: dndWrites,
   session: {
     findMany: vi.fn((args: { where?: { id?: { in?: string[] }; userId?: string } }) =>
       Promise.resolve([
@@ -288,4 +293,20 @@ it.each([true, false])('syncs publish permissions on every admitted join with dn
   });
   await completePendingJoin(room, client, baseOptions({ dnd }), 'user-1', fakePlayerClass);
   expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, client.sessionId);
+});
+
+it('persists the admitted join DND for its verified login and tenant', async () => {
+  const { room } = makeRoom();
+  const client = { sessionId: 'durable' } as Client;
+  client.send = vi.fn();
+  client.view = fakeView() as Client['view'];
+  registerJoin(room, client.sessionId, 'user-1');
+  await completePendingJoin(room, client, baseOptions({ dnd: true }), 'user-1', fakePlayerClass);
+  await vi.waitFor(() =>
+    expect(dndWrites.upsert).toHaveBeenCalledWith({
+      where: { sessionId_tenantId: { sessionId: 'db-session', tenantId: 'tenant-1' } },
+      create: { sessionId: 'db-session', tenantId: 'tenant-1' },
+      update: {},
+    }),
+  );
 });

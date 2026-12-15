@@ -141,3 +141,38 @@ export function metricsMiddleware(): RequestHandler {
     next();
   };
 }
+
+export const dndPersistFailures = reuseOrCreateMetric(
+  'meetropolis_av_dnd_persist_failures_total',
+  () =>
+    new client.Counter({ name: 'meetropolis_av_dnd_persist_failures_total', help: 'Failed DND persistence attempts' }),
+);
+registry.registerMetric(dndPersistFailures);
+
+export const dndPublishResults = reuseOrCreateMetric(
+  'meetropolis_av_dnd_publish_results_total',
+  () =>
+    new client.Counter({
+      name: 'meetropolis_av_dnd_publish_results_total',
+      help: 'DND synchronization outcomes',
+      labelNames: ['result'] as const,
+    }),
+);
+registry.registerMetric(dndPublishResults);
+
+export const dndPublishQueueEvents = reuseOrCreateMetric(
+  'meetropolis_av_dnd_publish_queue_total',
+  () =>
+    new client.Counter({
+      name: 'meetropolis_av_dnd_publish_queue_total',
+      help: 'DND queue overload events',
+      labelNames: ['result'] as const,
+    }),
+);
+registry.registerMetric(dndPublishQueueEvents);
+
+export const dndPublishPending = reuseOrCreateMetric(
+  'meetropolis_av_dnd_publish_pending',
+  () => new client.Gauge({ name: 'meetropolis_av_dnd_publish_pending', help: 'Open DND synchronization entries' }),
+);
+registry.registerMetric(dndPublishPending);

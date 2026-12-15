@@ -9,6 +9,12 @@ vi.mock('../../logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+const writes = vi.hoisted(() => ({
+  upsert: vi.fn().mockResolvedValue({}),
+  deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+}));
+vi.mock('../../db.js', () => ({ createPrismaClient: () => ({ sessionAvDoNotDisturb: writes }) }));
+
 const requestDndPublishSyncForMock = vi.fn();
 vi.mock('../lifecycle/dndPublishEnforcer.js', () => ({
   requestDndPublishSyncFor: (...args: unknown[]) => requestDndPublishSyncForMock(...args),
@@ -19,6 +25,7 @@ vi.mock('../utils/broadcastHelpers.js', () => ({
   broadcastToMap: (...args: unknown[]) => broadcastToMapMock(...args),
 }));
 
+import { WorldAccessRegistry } from '../lifecycle/worldAccess.js';
 import { handleDndStatus } from './dndHandler.js';
 import { logger } from '../../logger.js';
 import type { WorldRoom } from '../WorldRoom.js';
@@ -37,7 +44,7 @@ function makeRoom(players: Map<string, FakePlayer>): WorldRoom {
 
 beforeEach(() => {
   broadcastToMapMock.mockClear();
-  requestDndPublishSyncForMock.mockClear();
+  requestDndPublishSyncForMock.mockReset();
   vi.mocked(logger.warn).mockClear();
 });
 
@@ -89,4 +96,31 @@ it('requests a publish sync after changing the verified user DND state', () => {
   });
   handleDndStatus(room, { sessionId: 'sid' } as Client, { dnd: true });
   expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, 'sid');
+});
+
+it('persists toggles for the presence login and tenant independently of immediate enforcement', async () => {
+  const room = makeRoom(new Map([['sid', { dnd: false, mapId: 'office' }]]));
+  room.worldAccess = new WorldAccessRegistry(room);
+  room.worldAccess.register('sid', {
+    identity: 'user',
+    tenantSlug: 'acme',
+    tenantId: 'tenant',
+    authSessionId: 'login',
+    isNpc: false,
+    zonePrivacyVersion: 1,
+  });
+  requestDndPublishSyncForMock.mockReturnValue(true);
+  handleDndStatus(room, { sessionId: 'sid' } as Client, { dnd: true });
+  expect(requestDndPublishSyncForMock).toHaveBeenCalled();
+  await vi.waitFor(() =>
+    expect(writes.upsert).toHaveBeenCalledWith({
+      where: { sessionId_tenantId: { sessionId: 'login', tenantId: 'tenant' } },
+      create: { sessionId: 'login', tenantId: 'tenant' },
+      update: {},
+    }),
+  );
+  handleDndStatus(room, { sessionId: 'sid' } as Client, { dnd: false });
+  await vi.waitFor(() =>
+    expect(writes.deleteMany).toHaveBeenCalledWith({ where: { sessionId: 'login', tenantId: 'tenant' } }),
+  );
 });

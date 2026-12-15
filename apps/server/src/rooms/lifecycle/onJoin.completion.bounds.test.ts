@@ -16,6 +16,7 @@ interface MapWhere {
 }
 
 const fakePrisma = {
+  sessionAvDoNotDisturb: { upsert: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
   session: {
     findMany: vi.fn((args: { where?: { id?: { in?: string[] }; userId?: string } }) =>
       Promise.resolve([

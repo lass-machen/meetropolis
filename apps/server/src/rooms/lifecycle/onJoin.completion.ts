@@ -3,7 +3,7 @@ import { logger } from '../../logger.js';
 import { colyseusPlayers } from '../../metrics.js';
 import { createPrismaClient } from '../../db.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
-import { requestDndPublishSyncFor } from './dndPublishEnforcer.js';
+import { syncPresenceDnd } from './syncPresenceDnd.js';
 import { admitPlayer } from './worldAccess.js';
 import { resetMoveBaseline } from '../handlers/moveBaseline.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
@@ -399,16 +399,11 @@ export async function completePendingJoin(
   // the client, which replaces its stale localStorage value.
   player.avatarId = avatarId;
   player.isNpc = isNpc;
-  // Re-assert the client's local DND state on (re-)join. The server only
-  // holds DND in memory, so a reconnect/restart/takeover would otherwise
-  // reset it to false while the client still shows DND on. `=== true` is
-  // the validation: only a literal boolean true (not 'true', 1, etc.)
-  // enables DND. Set before the player_joined broadcast below so peers
-  // never see a stale "available" state.
+  // Re-assert the validated client state and persist it for this login/tenant.
   player.dnd = options?.dnd === true;
 
   if (!(await admitPlayer(room, client, player))) return;
-  requestDndPublishSyncFor(room, client.sessionId);
+  await syncPresenceDnd(room, client.sessionId, 'join');
   resetMoveBaseline(player);
   // Record the player's verified tenant and wire the per-client StateView
   // filters so this player is only ever synced to same-tenant clients (NPCs to

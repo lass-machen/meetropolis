@@ -12,6 +12,7 @@ vi.mock('../../metrics.js', () => ({ colyseusPlayers: { inc: vi.fn(), dec: vi.fn
 // The map lookups miss, so the player ends up on the unresolved placeholder map
 // and the requested map name is what the fallback keeps.
 const fakePrisma = {
+  sessionAvDoNotDisturb: { upsert: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
   session: {
     findMany: vi.fn((args: { where?: { id?: { in?: string[] }; userId?: string } }) =>
       Promise.resolve([

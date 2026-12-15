@@ -350,6 +350,10 @@ export const OSS_EXPORT_SPECS: readonly ModelExportSpec[] = [
 
 export const OSS_EXCLUDED_MODELS: readonly ExcludedModel[] = [
   {
+    model: 'SessionAvDoNotDisturb',
+    reason: 'login-bound runtime preference; sessions are never part of a tenant export',
+  },
+  {
     model: 'PasswordReset',
     reason: 'account-wide access material, covered by the personal export via GET /users/me/export',
   },

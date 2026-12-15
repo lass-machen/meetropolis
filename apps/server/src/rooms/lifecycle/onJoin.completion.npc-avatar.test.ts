@@ -31,6 +31,7 @@ vi.mock('../../metrics.js', () => ({
 type FindArgs = { where?: { id?: string; name?: string; slug?: string } };
 let userAvatarId: string | null = null;
 const fakePrisma = {
+  sessionAvDoNotDisturb: { upsert: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
   session: {
     findMany: vi.fn((args: { where?: { id?: { in?: string[] }; userId?: string } }) =>
       Promise.resolve([
