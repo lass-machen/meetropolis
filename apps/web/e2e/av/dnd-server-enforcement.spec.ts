@@ -148,13 +148,20 @@ async function exitAfterReload(session: Session, testInfo: TestInfo) {
   await dndToggle(sender.page, true).click();
   await expect(dndToggle(sender.page, false)).toBeVisible();
   try {
+    // Product bound: the server restores the publish permission within 10 s of the exit.
     await expect.poll(async () => (await readServer())?.canPublish, { timeout: 10_000 }).toBe(true);
-    // A reload does not retain pre-DND microphone intent. Explicit capture
-    // after exit proves the restored server permission is usable.
-    await mediaToggle(sender.page, 'audio', false).click();
-    await expectPublishing(session, 'audio', Math.max(1, 10_000 - (Date.now() - exitAt)));
   } finally {
-    await recordEvidence(testInfo, 'audio-reload-dnd-exit-and-mic-on', exitAt, await readServer());
+    await recordEvidence(testInfo, 'audio-reload-dnd-exit-permission', exitAt, await readServer());
+  }
+  // A reload does not retain pre-DND microphone intent. The explicit capture
+  // after exit is a fresh microphone start, so it gets the same budget as the
+  // initial publication instead of sharing the permission bound above.
+  const micOnAt = Date.now();
+  try {
+    await mediaToggle(sender.page, 'audio', false).click();
+    await expectPublishing(session, 'audio', 25_000);
+  } finally {
+    await recordEvidence(testInfo, 'audio-reload-dnd-exit-mic-on', micOnAt, await readServer());
   }
 }
 

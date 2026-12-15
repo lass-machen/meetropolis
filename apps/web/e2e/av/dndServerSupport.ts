@@ -155,31 +155,49 @@ export async function remoteTracks(page: Page, sid: string, kind: MediaKind): Pr
 
 export async function expectRemoteFlow(page: Page, sid: string, kind: MediaKind, timeout: number): Promise<void> {
   let baseline: { key: string; bytes: number } | undefined;
-  await expect
-    .poll(
-      async () => {
-        const trackIds = await remoteTracks(page, sid, kind);
-        const snapshot = await readMediaFlowSnapshot(page);
-        const bindings = snapshot.peers.flatMap((peer) => peer.bindings);
-        for (const binding of bindings) {
-          if (
-            binding.direction !== 'inbound' ||
-            binding.remoteSid !== sid ||
-            binding.kind !== kind ||
-            !binding.trackId ||
-            !trackIds.includes(binding.trackId) ||
-            binding.bytesReceived === null
-          )
-            continue;
-          const key = `${binding.peer}:${binding.trackId}:${binding.statsId}:${binding.ssrc}`;
-          if (baseline?.key === key && baseline.bytes > 0 && binding.bytesReceived > baseline.bytes) return true;
-          baseline = { key, bytes: binding.bytesReceived };
-        }
-        return false;
-      },
-      { timeout, intervals: [100, 250, 500], message: `Listener receives growing ${kind} RTP from ${sid}` },
-    )
-    .toBe(true);
+  // Last observation, attached on failure so a timeout tells delayed media apart from missing media.
+  let observed: { at: number; trackIds: number; inbound: number; bytes: number | null } | undefined;
+  const startedAt = Date.now();
+  try {
+    await expect
+      .poll(
+        async () => {
+          const trackIds = await remoteTracks(page, sid, kind);
+          const snapshot = await readMediaFlowSnapshot(page);
+          const bindings = snapshot.peers.flatMap((peer) => peer.bindings);
+          const inbound = bindings.filter(
+            (binding) => binding.direction === 'inbound' && binding.remoteSid === sid && binding.kind === kind,
+          );
+          observed = {
+            at: Date.now() - startedAt,
+            trackIds: trackIds.length,
+            inbound: inbound.length,
+            bytes: inbound.reduce<number | null>((sum, binding) => (binding.bytesReceived ?? 0) + (sum ?? 0), null),
+          };
+          for (const binding of bindings) {
+            if (
+              binding.direction !== 'inbound' ||
+              binding.remoteSid !== sid ||
+              binding.kind !== kind ||
+              !binding.trackId ||
+              !trackIds.includes(binding.trackId) ||
+              binding.bytesReceived === null
+            )
+              continue;
+            const key = `${binding.peer}:${binding.trackId}:${binding.statsId}:${binding.ssrc}`;
+            if (baseline?.key === key && baseline.bytes > 0 && binding.bytesReceived > baseline.bytes) return true;
+            baseline = { key, bytes: binding.bytesReceived };
+          }
+          return false;
+        },
+        { timeout, intervals: [100, 250, 500], message: `Listener receives growing ${kind} RTP from ${sid}` },
+      )
+      .toBe(true);
+  } catch (error) {
+    const detail = `budget=${timeout}ms last=${JSON.stringify(observed ?? null)}`;
+    if (error instanceof Error) error.message = `${error.message}\n${detail}`;
+    throw error;
+  }
 }
 
 export function consoleCounters(pages: Page[]) {
