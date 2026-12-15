@@ -26,7 +26,7 @@ export function outsideBubbleAttenuationFromDb(dbValue: string | number | undefi
 
 export type Providers = {
   getLocal: () => { id: string; x: number; y: number } | null;
-  getRemotes: () => Record<string, { x: number; y: number }>;
+  getRemotes: () => Record<string, { x: number; y: number; dnd?: boolean }>;
   getZones: () => Polygon[];
   getFollowTarget: () => string | null;
   // Map: colyseusId -> bubbleGroupId (same id means same bubble).
@@ -163,14 +163,9 @@ export class VolumeManager {
     const volumes: Record<string, number> = {};
 
     for (const [sid, pos] of Object.entries(remotes)) {
-      const vol = computePairVolume(
-        local,
-        { id: sid, x: pos.x, y: pos.y },
-        zones,
-        followTarget,
-        bubbleGroups,
-        this.rules,
-      );
+      const vol = pos.dnd
+        ? 0
+        : computePairVolume(local, { id: sid, x: pos.x, y: pos.y }, zones, followTarget, bubbleGroups, this.rules);
       this.av.setParticipantVolume(sid, vol);
       volumes[sid] = vol;
     }
