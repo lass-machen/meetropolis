@@ -197,6 +197,11 @@ export class AVManager implements Disposable {
       },
     });
 
+    // Cancel recovery synchronously, before asynchronous DND track teardown.
+    this.dnd.subscribe((enabled) => {
+      if (enabled) this.trackManager.cancelCameraRecovery();
+    });
+
     // Initialize screenshare
     this.screenshare = new Screenshare({
       isDND: () => this.dnd.enabled,

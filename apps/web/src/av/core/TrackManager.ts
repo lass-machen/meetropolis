@@ -68,6 +68,7 @@ export class TrackManager implements Disposable {
   // mic) instead of flickering off, precisely and without a time heuristic.
   private _micPublishing = false;
   private _camPublishing = false;
+  private _camRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Serialize track operations to avoid state loss on rapid toggles / slow networks
   private _micOp: Promise<void> = Promise.resolve();
@@ -264,11 +265,29 @@ export class TrackManager implements Disposable {
 
     const state = this._state.camera;
     state.desired = enabled;
+    if (!enabled) this.cancelCameraRecovery();
 
     return this.enqueueCam(async () => {
       if (this._disposed) return;
       await this.applyCameraDesired();
     });
+  }
+
+  cancelCameraRecovery(): void {
+    if (this._camRecoveryTimer !== null) clearTimeout(this._camRecoveryTimer);
+    this._camRecoveryTimer = null;
+  }
+
+  private scheduleCameraRecovery(): void {
+    this.cancelCameraRecovery();
+    if (this._disposed || !this._state.camera.desired || this.deps.isDND()) return;
+    this._camRecoveryTimer = setTimeout(() => {
+      this._camRecoveryTimer = null;
+      if (this._disposed || !this._state.camera.desired || this.deps.isDND()) return;
+      void this.setCameraEnabled(true).catch((error) => {
+        AVLogger.warn('track.cam.recovery_failed', { error: String(error) });
+      });
+    }, 200);
   }
 
   async useCameraDevice(deviceId: string): Promise<void> {
@@ -337,6 +356,7 @@ export class TrackManager implements Disposable {
     this._state.microphone.pending = false;
     this._state.camera.desired = false;
     this._state.camera.pending = false;
+    this.cancelCameraRecovery();
     // No dangling hardware-release timer across leave()/room-switch. Harmless if
     // it fired (it re-checks desired/track), but cancelling keeps teardown clean.
     this.cancelMicHardwareRelease();
@@ -484,7 +504,7 @@ export class TrackManager implements Disposable {
       setCamPublishing: (value) => {
         this._camPublishing = value;
       },
-      setCameraEnabled: (enabled) => this.setCameraEnabled(enabled),
+      scheduleCameraRecovery: () => this.scheduleCameraRecovery(),
     });
   }
 
