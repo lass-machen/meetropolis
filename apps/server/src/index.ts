@@ -56,6 +56,7 @@ import { isRestorePending } from './services/tenantDeletionRestoreMarker.js';
 import { checkDeletionJournalConfig } from './services/deletionJournalConfig.js';
 import { tenantMiddleware } from './tenancy.js';
 import { requestLogger } from './api/requestLogger.js';
+import { registerLivekitDndWebhook } from './api/routes/livekitDndWebhook.js';
 import { registerNpcMediaStatic } from './api/routes/npcMedia.js';
 import { errorHandler } from './api/errorHandler.js';
 import { dynamicApiCacheControl } from './api/middleware/dynamicCacheControl.js';
@@ -186,6 +187,9 @@ app.use((req: express.Request, res: express.Response, next: express.NextFunction
 // Outdated desktop apps get 426 once MEMBER_ASSETS_ENFORCE is on; runs after
 // the CORS headers so the desktop webview can read the answer.
 app.use(createClientCompatibilityMiddleware({ policy: originPolicy }));
+
+// LiveKit authenticates these internal requests using its signed raw body.
+registerLivekitDndWebhook(app);
 
 app.use(cookieParser());
 
