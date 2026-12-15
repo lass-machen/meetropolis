@@ -72,6 +72,7 @@ export class TrackManager implements Disposable {
   // Serialize track operations to avoid state loss on rapid toggles / slow networks
   private _micOp: Promise<void> = Promise.resolve();
   private _camOp: Promise<void> = Promise.resolve();
+  private _micIntentGeneration = 0;
 
   constructor(private readonly deps: TrackManagerDeps) {}
 
@@ -118,6 +119,7 @@ export class TrackManager implements Disposable {
   async setMicrophoneEnabled(enabled: boolean): Promise<void> {
     if (this._disposed) return;
 
+    const generation = ++this._micIntentGeneration;
     const state = this._state.microphone;
     state.desired = enabled;
     // A deliberate enable gives the ended-recovery breaker a fresh start (the
@@ -131,7 +133,15 @@ export class TrackManager implements Disposable {
     }
     return this.enqueueMic(async () => {
       if (this._disposed) return;
-      await this.applyMicrophoneDesired();
+      try {
+        await this.applyMicrophoneDesired();
+      } catch (error) {
+        if (enabled && generation === this._micIntentGeneration) {
+          state.desired = false;
+          state.pending = false;
+        }
+        throw error;
+      }
     });
   }
 
