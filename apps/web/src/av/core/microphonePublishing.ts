@@ -82,6 +82,28 @@ async function unpublishNonLiveMicrophoneTracks(room: Room): Promise<void> {
   } catch {}
 }
 
+function stopMicrophoneTrack(track: LocalAudioTrack): void {
+  try {
+    track.stop();
+  } catch (error) {
+    AVLogger.warn('track.mic.stop_failed', { error: String(error) });
+  }
+}
+
+async function discardLateMicrophoneTrack(room: Room, track: LocalAudioTrack): Promise<void> {
+  // Silence first, but never let a failing flag flip skip the unpublish and stop below.
+  try {
+    track.mediaStreamTrack.enabled = false;
+  } catch {}
+  try {
+    await room.localParticipant.unpublishTrack(track);
+  } catch (error) {
+    AVLogger.warn('track.mic.unpublish_error', { error: String(error) });
+  }
+  stopMicrophoneTrack(track);
+  AVLogger.warn('track.mic.late_publish_discarded');
+}
+
 async function buildAndPublishMicrophoneTrack(room: Room, state: LocalTrackState): Promise<LocalAudioTrack> {
   const settings = useAvSettingsStore.getState().settings;
   const { buildAudioPipeline } = await import('../audio/buildAudioPipeline');
@@ -98,22 +120,27 @@ async function buildAndPublishMicrophoneTrack(room: Room, state: LocalTrackState
     }
   } catch {}
 
-  await room.localParticipant.publishTrack(
-    track,
-    // stopMicTrackOnMute is pinned to false on purpose (hybrid mute): the SDK
-    // must NEVER stop the capture on mute(), otherwise softMuteMicrophone would
-    // tear down the device instead of just sending an RTP-mute frame — killing
-    // the snappy, clip-free toggle. Releasing the hardware after sustained mute
-    // (the stopMicOnMute privacy policy) is driven entirely by TrackManager's
-    // grace-timer via unpublishMicrophone, the only path that also closes the
-    // voice-isolation WebAudio graph. Not in the livekit-client 2.18.9 .d.ts
-    // (verified via grep); cast is the per-publish-option boundary, see
-    // LIBRARY_BOUNDARIES.md pattern 1.
-    {
-      source: 'microphone',
-      stopMicTrackOnMute: false,
-    } as unknown as Parameters<Room['localParticipant']['publishTrack']>[1],
-  );
+  try {
+    await room.localParticipant.publishTrack(
+      track,
+      // stopMicTrackOnMute is pinned to false on purpose (hybrid mute): the SDK
+      // must NEVER stop the capture on mute(), otherwise softMuteMicrophone would
+      // tear down the device instead of just sending an RTP-mute frame — killing
+      // the snappy, clip-free toggle. Releasing the hardware after sustained mute
+      // (the stopMicOnMute privacy policy) is driven entirely by TrackManager's
+      // grace-timer via unpublishMicrophone, the only path that also closes the
+      // voice-isolation WebAudio graph. Not in the livekit-client 2.18.9 .d.ts
+      // (verified via grep); cast is the per-publish-option boundary, see
+      // LIBRARY_BOUNDARIES.md pattern 1.
+      {
+        source: 'microphone',
+        stopMicTrackOnMute: false,
+      } as unknown as Parameters<Room['localParticipant']['publishTrack']>[1],
+    );
+  } catch (error) {
+    stopMicrophoneTrack(track);
+    throw error;
+  }
   return track;
 }
 
@@ -133,15 +160,20 @@ async function publishFallbackMicrophoneTrack(room: Room, state: LocalTrackState
     audioOpts.deviceId = state.preferredDeviceId;
   }
   const fallbackTrack = await createLocalAudioTrack(audioOpts);
-  await room.localParticipant.publishTrack(
-    fallbackTrack,
-    // Pinned false, same rationale as buildAndPublishMicrophoneTrack: the
-    // hybrid soft-mute owns the capture lifecycle, not the SDK's stopOnMute.
-    {
-      source: 'microphone',
-      stopMicTrackOnMute: false,
-    } as unknown as Parameters<Room['localParticipant']['publishTrack']>[1],
-  );
+  try {
+    await room.localParticipant.publishTrack(
+      fallbackTrack,
+      // Pinned false, same rationale as buildAndPublishMicrophoneTrack: the
+      // hybrid soft-mute owns the capture lifecycle, not the SDK's stopOnMute.
+      {
+        source: 'microphone',
+        stopMicTrackOnMute: false,
+      } as unknown as Parameters<Room['localParticipant']['publishTrack']>[1],
+    );
+  } catch (error) {
+    stopMicrophoneTrack(fallbackTrack);
+    throw error;
+  }
   return fallbackTrack;
 }
 
@@ -171,7 +203,9 @@ export async function publishMicrophone({
     await unpublishNonLiveMicrophoneTracks(room);
     if (state.track) await unpublishMicrophone({ room, state, checkAllTracksUnpublished: () => {} });
 
-    const track = await withPublishTimeout(buildAndPublishMicrophoneTrack(room, state), publishTimeoutMs);
+    const track = await withPublishTimeout(buildAndPublishMicrophoneTrack(room, state), publishTimeoutMs, (t) =>
+      discardLateMicrophoneTrack(room, t),
+    );
     state.track = track;
     state.published = true;
 
@@ -197,7 +231,11 @@ export async function publishMicrophone({
     if (hasPermission) {
       // Retry once
       try {
-        const fallbackTrack = await withPublishTimeout(publishFallbackMicrophoneTrack(room, state), publishTimeoutMs);
+        const fallbackTrack = await withPublishTimeout(
+          publishFallbackMicrophoneTrack(room, state),
+          publishTimeoutMs,
+          (t) => discardLateMicrophoneTrack(room, t),
+        );
         state.track = fallbackTrack;
         state.published = true;
 
