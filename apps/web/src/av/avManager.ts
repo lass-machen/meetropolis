@@ -18,7 +18,6 @@ import type { Room } from 'livekit-client';
 import type { AVManagerConfig, AVConnectionEvent, AVConnectionState, Disposable, Unsubscribe } from './core/types';
 import { AVStateMachine, type StateChangeHandler } from './core/AVStateMachine';
 import { SignalMonitor, waitForRoomConnected } from './core/SignalMonitor';
-import { waitForPublishPermission } from './core/publishPermission';
 import { TrackManager } from './core/TrackManager';
 import { SubscriptionManager } from './core/SubscriptionManager';
 import { DoNotDisturb } from './features/DoNotDisturb';
@@ -151,7 +150,7 @@ export class AVManager implements Disposable {
 
     // Initialize DND
     this.dnd = new DoNotDisturb({
-      waitForPublishPermission: (ms) => waitForPublishPermission(this.stateMachine.room, ms),
+      getRoom: () => this.stateMachine.room,
       setMicrophoneEnabled: (enabled) => this.trackManager.setMicrophoneEnabled(enabled),
       setCameraEnabled: (enabled) => this.trackManager.setCameraEnabled(enabled),
       stopScreenshare: () => this.screenshare.stop(),
@@ -264,6 +263,7 @@ export class AVManager implements Disposable {
     return this.stateMachine.room;
   }
   set current(room: Room | null) {
+    if (room !== this.stateMachine.room) this.dnd.cancelPendingRestore();
     this.stateMachine.setRoom(room, this.connectionManager.currentRoomName);
     this.signalMonitor.setRoom(room);
   }
@@ -448,6 +448,7 @@ export class AVManager implements Disposable {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.dnd.dispose();
 
     AVLogger.info('manager.dispose');
 
@@ -488,7 +489,6 @@ export class AVManager implements Disposable {
     this.signalMonitor.dispose();
     this.trackManager.dispose();
     this.subscriptionManager.dispose();
-    this.dnd.dispose();
     this.screenshare.dispose();
     this.connectionManager.dispose();
     this.deviceManager.dispose();

@@ -3,6 +3,8 @@ import { DoNotDisturb, type DNDDeps } from './DoNotDisturb';
 import { AVLogger } from '../AVLogger';
 import { TrackManager } from '../core/TrackManager';
 import { useAvSettingsStore } from '../../state/avSettings';
+import { ParticipantEvent, PublishTrackError, RoomEvent } from 'livekit-client';
+import { dndRestoreFixture, managerDndRestoreFixture } from './dndRestoreTestFixture';
 
 // TrackManager builds mic tracks through buildAudioPipeline; stub it so the
 // DND + hard-close integration tests below don't depend on WebAudio/worklet
@@ -100,7 +102,7 @@ describe('DoNotDisturb', () => {
       const { dnd, deps, resolvePermission } = permissionWaitFixture(mic, cam);
       await enterAndExit(dnd);
 
-      expect(deps.waitForPublishPermission).toHaveBeenCalledExactlyOnceWith(5000);
+      expect(deps.waitForPublishPermission.mock.calls.map(([ms]) => ms)).toEqual([5000]);
       expect(deps.restoreAllRemote).toHaveBeenCalledOnce();
       expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
       expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
@@ -135,19 +137,20 @@ describe('DoNotDisturb', () => {
       dnd.dispose();
     });
 
-    it('warns and restores media after the permission wait times out', async () => {
+    it('keeps saved media wishes after the permission wait times out', async () => {
       const { dnd, deps, resolvePermission } = permissionWaitFixture(true, true);
       AVLogger.clearEntries();
       await enterAndExit(dnd);
       resolvePermission(false);
       await flushDndQueue();
       expect(AVLogger.getEntries({ level: 'warn', event: 'dnd.publish_permission_wait_timeout' })).toHaveLength(1);
-      expect(deps.setMicrophoneEnabled).toHaveBeenCalledWith(true);
-      expect(deps.setCameraEnabled).toHaveBeenCalledWith(true);
+      expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
+      expect(dnd.state).toMatchObject({ micBeforeDND: true, camBeforeDND: true });
       dnd.dispose();
     });
 
-    it('logs a failed permission wait and still restores media', async () => {
+    it('logs a failed permission wait and keeps media off', async () => {
       const { dnd, deps, rejectPermission } = permissionWaitFixture(true, true);
       AVLogger.clearEntries();
       await enterAndExit(dnd);
@@ -156,8 +159,8 @@ describe('DoNotDisturb', () => {
       expect(AVLogger.getEntries({ level: 'warn', event: 'dnd.publish_permission_wait.error' })).toEqual([
         expect.objectContaining({ data: { error: 'Error: permission wait failed' } }),
       ]);
-      expect(deps.setMicrophoneEnabled).toHaveBeenCalledWith(true);
-      expect(deps.setCameraEnabled).toHaveBeenCalledWith(true);
+      expect(deps.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+      expect(deps.setCameraEnabled).not.toHaveBeenCalledWith(true);
       dnd.dispose();
     });
 
@@ -288,6 +291,140 @@ describe('DoNotDisturb', () => {
 
       expect(dnd.enabled).toBe(false);
     });
+  });
+
+  describe('pending permission restore', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    async function exit(fixture: ReturnType<typeof dndRestoreFixture>) {
+      vi.useFakeTimers();
+      await fixture.dnd.setEnabled(true);
+      await vi.advanceTimersByTimeAsync(0);
+      await fixture.dnd.setEnabled(false);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('restores microphone and camera on a grant later than five seconds', async () => {
+      const f = dndRestoreFixture();
+      await exit(f);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(f.media).toEqual({ microphone: false, camera: false });
+      f.grant();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media).toEqual({ microphone: true, camera: true });
+      expect(f.mic.mock.calls.filter(([enabled]) => enabled)).toHaveLength(1);
+      expect(f.cam.mock.calls.filter(([enabled]) => enabled)).toHaveLength(1);
+      f.dnd.dispose();
+    });
+
+    it('discards the pending restore when DND is enabled again', async () => {
+      const f = dndRestoreFixture();
+      await exit(f);
+      await vi.advanceTimersByTimeAsync(6000);
+      await f.dnd.setEnabled(true);
+      await vi.advanceTimersByTimeAsync(0);
+      f.grant();
+      await f.dnd.setEnabled(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media).toEqual({ microphone: false, camera: false });
+      f.dnd.dispose();
+    });
+
+    it.each([
+      ['microphone', false],
+      ['camera', false],
+      ['microphone', true],
+      ['camera', true],
+    ] as const)('honors a manual %s=%s before the grant', async (kind, enabled) => {
+      const f = dndRestoreFixture();
+      await exit(f);
+      if (kind === 'microphone') await f.publishing.setMicrophoneEnabled(enabled);
+      else await f.publishing.setCameraEnabled(enabled);
+      f.grant();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media[kind]).toBe(enabled);
+      const calls = kind === 'microphone' ? f.mic.mock.calls : f.cam.mock.calls;
+      expect(calls.filter(([value]) => value)).toHaveLength(Number(enabled));
+      expect(f.media[kind === 'microphone' ? 'camera' : 'microphone']).toBe(true);
+      f.dnd.dispose();
+    });
+
+    it('retries a 403 once per subsequent permission grant', async () => {
+      const f = dndRestoreFixture();
+      await exit(f);
+      f.mic.mockRejectedValueOnce(new PublishTrackError('insufficient permissions', 403));
+      f.cam.mockRejectedValueOnce(new PublishTrackError('insufficient permissions', 403));
+      f.grant();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media).toEqual({ microphone: false, camera: false });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(f.mic.mock.calls.filter(([enabled]) => enabled)).toHaveLength(1);
+      f.grant();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media).toEqual({ microphone: true, camera: true });
+      expect(f.mic.mock.calls.filter(([enabled]) => enabled)).toHaveLength(2);
+      expect(f.cam.mock.calls.filter(([enabled]) => enabled)).toHaveLength(2);
+      f.dnd.dispose();
+    });
+
+    it.each([0, 6000])('removes listeners and timers on dispose after %s ms', async (elapsed) => {
+      const f = dndRestoreFixture();
+      const baseline = f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged);
+      const roomBaseline = f.room.listenerCount(RoomEvent.Disconnected);
+      await exit(f);
+      await vi.advanceTimersByTimeAsync(elapsed);
+      expect(f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged)).toBe(
+        baseline + 1 + Number(elapsed === 0),
+      );
+      f.dnd.dispose();
+      expect(f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged)).toBe(baseline);
+      expect(f.room.listenerCount(RoomEvent.Disconnected)).toBe(roomBaseline);
+      expect(vi.getTimerCount()).toBe(0);
+      f.grant();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.media).toEqual({ microphone: false, camera: false });
+    });
+
+    it.each(['disconnect', 'replace'] as const)('discards pending media after room %s', async (action) => {
+      const f = dndRestoreFixture();
+      await exit(f);
+      if (action === 'disconnect') f.room.emit(RoomEvent.Disconnected);
+      else f.replaceRoom();
+      f.grant();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(f.media).toEqual({ microphone: false, camera: false });
+      f.dnd.dispose();
+    });
+
+    it.each(['leave', 'dispose'] as const)(
+      'cancels restore immediately on manager %s during a slow leave',
+      async (action) => {
+        const f = managerDndRestoreFixture();
+        const baseline = f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged);
+        await exit(f);
+        await vi.advanceTimersByTimeAsync(6000);
+        try {
+          expect(f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged)).toBe(
+            baseline + 1,
+          );
+          if (action === 'leave') void f.manager.leave();
+          else f.manager.dispose();
+          expect(f.room.localParticipant.listenerCount(ParticipantEvent.ParticipantPermissionsChanged)).toBe(baseline);
+          f.grant();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(f.media).toEqual({ microphone: false, camera: false });
+        } finally {
+          f.releaseLeave();
+          await vi.advanceTimersByTimeAsync(0);
+          f.manager.dispose();
+          f.releaseLeave();
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+      },
+    );
   });
 
   describe('stopMicOnMute integration (real TrackManager)', () => {

@@ -11,17 +11,29 @@
 
 import type { DNDState, Disposable, Unsubscribe } from '../core/types';
 import { AVLogger } from '../AVLogger';
+import { ParticipantEvent, PublishTrackError, RoomEvent, type Room } from 'livekit-client';
+import { waitForPublishPermission } from '../core/publishPermission';
 
 export type DNDChangeHandler = (enabled: boolean, state: DNDState) => void;
 
 const DND_EXIT_PUBLISH_PERMISSION_WAIT_MS = 5000;
+
+interface PendingRestore {
+  room: Room | null | undefined;
+  controller: AbortController;
+  unsubscribe: Unsubscribe;
+  waited: boolean;
+  grants: number;
+  consumedGrants: number;
+}
 
 export interface DNDDeps {
   // Track control
   setMicrophoneEnabled: (enabled: boolean) => Promise<void>;
   setCameraEnabled: (enabled: boolean) => Promise<void>;
   stopScreenshare: () => Promise<void>;
-  waitForPublishPermission?: (timeoutMs: number) => Promise<boolean>;
+  waitForPublishPermission?: (timeoutMs: number, signal?: AbortSignal) => Promise<boolean>;
+  getRoom?: () => Room | null;
 
   // Get current track state
   isMicrophoneEnabled: () => boolean;
@@ -65,6 +77,7 @@ export class DoNotDisturb implements Disposable {
   private _listeners: Set<DNDChangeHandler> = new Set();
   private _disposed = false;
   private _op: Promise<void> = Promise.resolve();
+  private _restore: PendingRestore | undefined;
 
   constructor(private readonly deps: DNDDeps) {}
 
@@ -91,12 +104,13 @@ export class DoNotDisturb implements Disposable {
 
     if (enabled) this.prepareEnable();
     else this.prepareDisable();
+    const restore = this._restore;
     this.notifyListeners();
 
     // Side-effects run asynchronously so UI is never blocked by track operations.
     this.enqueue(async () => {
       if (enabled) await this.enableSideEffects();
-      else await this.disableSideEffects();
+      else if (restore) await this.disableSideEffects(restore);
     });
 
     return Promise.resolve();
@@ -121,7 +135,19 @@ export class DoNotDisturb implements Disposable {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.cancelPendingRestore();
     this._listeners.clear();
+  }
+
+  /** A manual toggle supersedes the saved intent for that input. */
+  cancelPendingRestore(kind?: 'microphone' | 'camera'): void {
+    if (!kind || kind === 'microphone') this._state.micBeforeDND = false;
+    if (!kind || kind === 'camera') this._state.camBeforeDND = false;
+    if (this._state.micBeforeDND || this._state.camBeforeDND) return;
+    const restore = this._restore;
+    this._restore = undefined;
+    restore?.unsubscribe();
+    restore?.controller.abort();
   }
 
   // ============================================================================
@@ -129,10 +155,11 @@ export class DoNotDisturb implements Disposable {
   // ============================================================================
 
   private enqueue(task: () => Promise<void>): void {
-    this._op = this._op.catch(() => {}).then(task);
+    this._op = this._op.then(task).catch((error) => AVLogger.error('dnd.operation.error', { error: String(error) }));
   }
 
   private prepareEnable(): void {
+    this.cancelPendingRestore();
     // IMPORTANT: Save state BEFORE disabling anything
     this._state.micBeforeDND = this.deps.isMicrophoneEnabled();
     this._state.camBeforeDND = this.deps.isCameraEnabled();
@@ -147,6 +174,40 @@ export class DoNotDisturb implements Disposable {
 
   private prepareDisable(): void {
     this._state.enabled = false;
+    const restore: PendingRestore = {
+      room: this.deps.getRoom?.(),
+      controller: new AbortController(),
+      unsubscribe: () => {},
+      waited: false,
+      grants: 0,
+      consumedGrants: 0,
+    };
+    this._restore = restore;
+    if (!restore.room) return;
+    const room = restore.room;
+    const onGrant = () => {
+      if (!this.isCurrentRestore(restore) || room.localParticipant.permissions?.canPublish !== true) return;
+      restore.grants++;
+      if (restore.waited) this.enqueue(() => this.retryRestore(restore));
+    };
+    const onDisconnect = () => {
+      if (this._restore === restore) this.cancelPendingRestore();
+    };
+    room.localParticipant.on(ParticipantEvent.ParticipantPermissionsChanged, onGrant);
+    room.on(RoomEvent.Disconnected, onDisconnect);
+    restore.unsubscribe = () => {
+      room.localParticipant.off(ParticipantEvent.ParticipantPermissionsChanged, onGrant);
+      room.off(RoomEvent.Disconnected, onDisconnect);
+    };
+  }
+
+  private isCurrentRestore(restore: PendingRestore): boolean {
+    if (this._disposed || this._state.enabled || this._restore !== restore) return false;
+    if (this.deps.getRoom && (!restore.room || this.deps.getRoom() !== restore.room)) {
+      this.cancelPendingRestore();
+      return false;
+    }
+    return true;
   }
 
   private async enableSideEffects(): Promise<void> {
@@ -182,9 +243,8 @@ export class DoNotDisturb implements Disposable {
     this.deps.muteAllRemote();
   }
 
-  private async disableSideEffects(): Promise<void> {
-    if (this._disposed) return;
-    if (this._state.enabled) return;
+  private async disableSideEffects(restore: PendingRestore): Promise<void> {
+    if (!this.isCurrentRestore(restore)) return;
 
     AVLogger.debug('dnd.disable', {
       restoreMic: this._state.micBeforeDND,
@@ -209,39 +269,54 @@ export class DoNotDisturb implements Disposable {
       AVLogger.warn('dnd.force_resubscribe.error', { error: String(error) });
     }
 
+    let allowed = true;
     if (this._state.micBeforeDND || this._state.camBeforeDND) {
       try {
-        const allowed = await this.deps.waitForPublishPermission?.(DND_EXIT_PUBLISH_PERMISSION_WAIT_MS);
-        if (allowed === false) AVLogger.warn('dnd.publish_permission_wait_timeout');
+        const wait =
+          this.deps.waitForPublishPermission ??
+          ((ms: number, signal?: AbortSignal) => waitForPublishPermission(restore.room, ms, signal));
+        allowed = await wait(DND_EXIT_PUBLISH_PERMISSION_WAIT_MS, restore.controller.signal);
+        if (!allowed && !restore.controller.signal.aborted) AVLogger.warn('dnd.publish_permission_wait_timeout');
       } catch (error) {
+        allowed = false;
         AVLogger.warn('dnd.publish_permission_wait.error', { error: String(error) });
       }
     }
-    if (this._state.enabled) return;
+    restore.waited = true;
+    if (allowed || restore.grants > restore.consumedGrants) await this.restoreTracks(restore);
+  }
 
-    // Restore local tracks based on saved state
-    if (this._state.micBeforeDND) {
-      try {
-        await this.deps.setMicrophoneEnabled(true);
-      } catch (error) {
-        AVLogger.warn('dnd.mic_restore.error', { error: String(error) });
-      }
+  private async retryRestore(restore: PendingRestore): Promise<void> {
+    if (restore.grants > restore.consumedGrants) await this.restoreTracks(restore);
+  }
+
+  private async restoreTracks(restore: PendingRestore): Promise<void> {
+    if (!this.isCurrentRestore(restore)) return;
+    // Consume every grant already observed, including the event that ended the wait.
+    restore.consumedGrants = restore.grants;
+    await this.restoreTrack(restore, 'micBeforeDND', this.deps.setMicrophoneEnabled, 'mic');
+    await this.restoreTrack(restore, 'camBeforeDND', this.deps.setCameraEnabled, 'cam');
+    if (this.isCurrentRestore(restore) && !this._state.micBeforeDND && !this._state.camBeforeDND) {
+      this.cancelPendingRestore();
     }
+  }
 
-    if (this._state.enabled) return;
-
-    if (this._state.camBeforeDND) {
-      try {
-        await this.deps.setCameraEnabled(true);
-      } catch (error) {
-        AVLogger.warn('dnd.cam_restore.error', { error: String(error) });
-      }
-    }
-
-    // Reset saved state
-    if (!this._state.enabled) {
-      this._state.micBeforeDND = false;
-      this._state.camBeforeDND = false;
+  private async restoreTrack(
+    restore: PendingRestore,
+    key: 'micBeforeDND' | 'camBeforeDND',
+    setEnabled: (enabled: boolean) => Promise<void>,
+    name: 'mic' | 'cam',
+  ): Promise<void> {
+    if (!this.isCurrentRestore(restore) || !this._state[key]) return;
+    try {
+      await setEnabled(true);
+      if (this.isCurrentRestore(restore)) this._state[key] = false;
+    } catch (error) {
+      AVLogger.warn(`dnd.${name}_restore.error`, { error: String(error) });
+      const denied =
+        (error instanceof PublishTrackError && error.status === 403) ||
+        restore.room?.localParticipant.permissions?.canPublish === false;
+      if (this.isCurrentRestore(restore) && !denied) this._state[key] = false;
     }
   }
 
