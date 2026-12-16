@@ -4,7 +4,7 @@ import { logger } from '../../logger.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { mapLivekitUrlToHttp } from '../audioZones/livekitAdmin.js';
 import { isReservedAvIdentity, readAvSessionRef, readAvPublishCeiling } from './avSessionRef.js';
-import { resolveDndPublish, worldLivekitRoomName } from './dndPublishPolicy.js';
+import { resolveDndPublish, worldLivekitRoomName, type DndDecision } from './dndPublishPolicy.js';
 import { isAbsentError } from './livekitRevocation.js';
 
 export interface DndPublishAdmin {
@@ -23,7 +23,7 @@ export type DndResolver = (
   tenantSlug: string,
   identity: string,
   sessionRef: string | null,
-) => boolean | Promise<boolean>;
+) => DndDecision | Promise<DndDecision>;
 
 export interface DndPublishEnforcerOptions {
   admin: DndPublishAdmin;
@@ -116,10 +116,15 @@ async function syncParticipant(state: State, entry: Entry): Promise<Outcome> {
     const dnd = await state.resolve(entry.slug, entry.identity, readAvSessionRef(participant.metadata));
     if (!participant.permission) throw new Error('Participant permission missing');
     const desired = readAvPublishCeiling(participant.metadata) && !dnd;
-    if (participant.permission.canPublish === desired) return 'done';
-    // LiveKit UpdateParticipant has no CAS. This enforcer is the only permission
-    // writer (audioZones/livekitAdmin.ts only writes attributes); per-key
-    // serialization prevents races between this enforcer's own updates.
+    // Without a local presence (`null`) nothing is granted; the publish ceiling still revokes.
+    if (participant.permission.canPublish === desired || (desired && dnd === null)) return 'done';
+    // LiveKit UpdateParticipant has no CAS, and several processes mean several
+    // permission writers: each runs its own enforcer, and per-key serialization
+    // only orders that one's updates (audioZones/livekitAdmin.ts only writes
+    // attributes). The asymmetry above keeps this safe: a process without the
+    // presence can only revoke, so a database row lagging behind a toggle never
+    // undoes a revocation. Grants come from a presence, and the reconciler of
+    // that process grants again after a revocation based on an outdated row.
     const sid = participant.sid;
     const next = participant.permission.clone();
     next.canPublish = desired;

@@ -8,7 +8,7 @@ vi.mock('../../api/utils/authHelpers.js', () => ({ getJwtSecret: () => 'policy-t
 describe('session-bound durable DND policy', () => {
   it('uses the database after local presence is lost', async () => {
     expect(await resolveParticipantDnd([], avSessionRef('a'), () => Promise.resolve(true))).toBe(true);
-    await expect(resolveParticipantDnd([], avSessionRef('a'), () => Promise.resolve(false))).resolves.toBe(false);
+    await expect(resolveParticipantDnd([], avSessionRef('a'), () => Promise.resolve(false))).resolves.toBeNull();
   });
   it('does not let login B override login A after a takeover', async () => {
     expect(
@@ -41,7 +41,7 @@ it('loads only live sessions of the subject with tenant-scoped durable DND', asy
     select: { id: true, avDoNotDisturb: { where: { tenant: { slug: 'acme' } }, select: { tenantId: true } } },
   });
   findSessions.mockResolvedValue([{ id: 'a', avDoNotDisturb: [] }]);
-  expect(await resolveDndPublish('acme', 'user', avSessionRef('a'))).toBe(false);
+  expect(await resolveDndPublish('acme', 'user', avSessionRef('a'))).toBeNull();
   expect(await resolveDndPublish('acme', 'user', avSessionRef('other'))).toBe(true);
   findSessions.mockResolvedValue([]);
   expect(await resolveDndPublish('acme', 'user', avSessionRef('a'))).toBe(true);

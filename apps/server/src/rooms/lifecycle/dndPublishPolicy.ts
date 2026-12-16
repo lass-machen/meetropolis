@@ -27,6 +27,13 @@ export interface DndPresence {
 
 type PresenceRoom = Pick<WorldRoom, 'state' | 'worldAccess'>;
 
+/**
+ * Publish decision for one participant. `true`: it must not publish. `false`: a
+ * local presence of its login allows publishing. `null`: only the database
+ * allows it, which grants nothing, so the current permission stays.
+ */
+export type DndDecision = boolean | null;
+
 function presencesInRoom(room: PresenceRoom, tenantSlug: string, userId: string): DndPresence[] {
   const found: DndPresence[] = [];
   const registry = room.worldAccess;
@@ -62,22 +69,29 @@ export function collectDndPresences(
  * Local presences decide only for their own login. Absence alone must not
  * revoke tracks: presence is process-local, and another process or a restart
  * would otherwise erase every user's tracks through SetPermission.
+ * Absence must not grant either: another process may hold the presence with a
+ * toggle whose durable write is still pending.
  * Database errors propagate to the enforcer's bounded retry.
  */
 export async function resolveParticipantDnd(
   presences: DndPresence[],
   sessionRef: string | null,
   loadSessionDnd: () => Promise<boolean> = () => Promise.resolve(true),
-): Promise<boolean> {
+): Promise<DndDecision> {
   if (sessionRef === null) return true;
   const bound = presences.filter(
     (presence) => presence.authSessionId && avSessionRefMatches(sessionRef, presence.authSessionId),
   );
-  return bound.length > 0 ? bound.some((presence) => presence.dnd) : loadSessionDnd();
+  if (bound.length > 0) return bound.some((presence) => presence.dnd);
+  return (await loadSessionDnd()) ? true : null;
 }
 
-/** One query binds a live login and its durable tenant-specific DND state. */
-export async function resolveDndPublish(tenantSlug: string, userId: string, ref: string | null): Promise<boolean> {
+/**
+ * One query binds a live login and its durable tenant-specific DND state.
+ * The token route calls this only after proving a local presence of the login,
+ * so it never receives `null`.
+ */
+export async function resolveDndPublish(tenantSlug: string, userId: string, ref: string | null): Promise<DndDecision> {
   return resolveParticipantDnd(collectDndPresences(tenantSlug, userId), ref, async () => {
     const sessions = await dndPrisma().session.findMany({
       where: { userId, expiresAt: { gt: new Date() } },
