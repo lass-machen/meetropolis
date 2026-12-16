@@ -3,7 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { AudioSource, LocalAudioTrack, TrackPublishOptions, TrackSource } from '@livekit/rtc-node';
 import type { Client } from '@colyseus/core';
-import { afterAll, afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { WorldRoom, WorldState, Player } from '../WorldRoom.js';
 import { createPrismaClient } from '../../db.js';
@@ -15,12 +15,39 @@ import { mapLivekitUrlToHttp } from '../audioZones/livekitAdmin.js';
 import { connectParticipant, disconnectAll, mintServiceToken, sfuConfig } from '../../testUtils/sfuHarness.js';
 import { avSessionMetadata } from './avSessionRef.js';
 import { ensureDndPublishEnforcement, requestDndPublishSync, stopDndPublishEnforcement } from './dndPublishEnforcer.js';
+import { worldLivekitRoomName } from './dndPublishPolicy.js';
+
+// A teststack slot server shares the SFU with this test and treats every
+// `<slug>:world` room as its own: on a LiveKit webhook or a reconciler round it
+// cannot bind the participants of this process to a login, so it revokes and
+// removes them. The enforcer and webhook under test therefore use a private
+// room namespace that no server acts on.
+const privateRooms = vi.hoisted(() => ({ suffix: ':world-itest' }));
+vi.mock('./dndPublishPolicy.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./dndPublishPolicy.js')>()),
+  worldLivekitRoomName: (slug: string) => `${slug}${privateRooms.suffix}`,
+}));
+vi.mock('./avAccessReconciler.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./avAccessReconciler.js')>()),
+  parseWorldSlug: (roomName: string) =>
+    roomName.endsWith(privateRooms.suffix) ? roomName.slice(0, -privateRooms.suffix.length) : null,
+}));
 
 const previousRooms = globalThis.activeWorldRooms;
 const tracks: LocalAudioTrack[] = [];
 const sources: AudioSource[] = [];
 const prisma = createPrismaClient();
 const tenants: string[] = [];
+beforeAll(async () => {
+  const policy = await vi.importActual<typeof import('./dndPublishPolicy.js')>('./dndPublishPolicy.js');
+  const server = await vi.importActual<typeof import('./avAccessReconciler.js')>('./avAccessReconciler.js');
+  // The mocks above replace this production naming contract, so assert it on the originals.
+  expect(server.parseWorldSlug(policy.worldLivekitRoomName('acme')), 'production world room naming').toBe('acme');
+  expect(
+    server.parseWorldSlug(worldLivekitRoomName('acme')),
+    'slot server isolation broken: a server would treat the private test rooms as world rooms',
+  ).toBeNull();
+});
 afterAll(async () => {
   await prisma.$disconnect();
   await dndPrisma().$disconnect();
@@ -118,7 +145,7 @@ async function durableWorld() {
     isNpc: false,
     zonePrivacyVersion: 1,
   });
-  return { world, tenant, member, roomName: `${tenant.slug}:world` };
+  return { world, tenant, member, roomName: worldLivekitRoomName(tenant.slug) };
 }
 
 async function signedWebhook(event: string, roomName: string, identity: string) {
