@@ -157,7 +157,8 @@ export class TrackManager implements Disposable {
   notifyDeviceChange(): void {
     if (this._disposed) return;
     const state = this._state.microphone;
-    if (!state.desired) return;
+    // Like the ended-track recovery: a device change never reopens the mic under DND.
+    if (!state.desired || this.deps.isDND()) return;
 
     const now = Date.now();
     if (now - this._lastDeviceNudgeAt < MIC_DEVICE_NUDGE_MIN_MS) return;
@@ -169,7 +170,8 @@ export class TrackManager implements Disposable {
     this._lastDeviceNudgeAt = now;
     AVLogger.info('track.mic.device_change_nudge');
     void this.enqueueMic(async () => {
-      if (this._disposed || !this._state.microphone.desired || this._state.microphone.published) return;
+      if (this._disposed || !this._state.microphone.desired || this._state.microphone.published || this.deps.isDND())
+        return;
       await this.dropPreferredMicIfGone();
       await this.applyMicrophoneDesired();
     }).catch(() => {});

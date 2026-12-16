@@ -312,4 +312,44 @@ describe('TrackManager mic ended-by-browser recovery', () => {
     expect(enumerateDevices).toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
   });
+
+  it('does not reopen the mic on a device change while DND is on', async () => {
+    vi.useFakeTimers();
+    const room = makeRoom();
+    let dnd = false;
+    const tm = makeTM(room, () => dnd);
+    await tm.setMicrophoneEnabled(true);
+
+    // The track dies under DND: no recovery is planned, the intent stays.
+    dnd = true;
+    latestMic!.mst.fireEnded();
+    tm.notifyDeviceChange();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+
+    // The ignored nudge used no rate-limit window: right after DND the next one recovers.
+    dnd = false;
+    tm.notifyDeviceChange();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a queued device-change nudge when DND starts before it runs', async () => {
+    vi.useFakeTimers();
+    const room = makeRoom();
+    let dnd = false;
+    const tm = makeTM(room, () => dnd);
+    await tm.setMicrophoneEnabled(true);
+    tm._micEndedAttempts = 99; // open breaker: only the nudge could republish
+    latestMic!.mst.fireEnded();
+    await vi.advanceTimersByTimeAsync(6000);
+    const apply = vi.spyOn(tm, 'applyMicrophoneDesired');
+
+    tm.notifyDeviceChange();
+    dnd = true;
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(apply).not.toHaveBeenCalled();
+  });
 });
