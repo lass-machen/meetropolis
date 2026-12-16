@@ -12,13 +12,18 @@ export function dndRestoreFixture() {
   const permissions = { canPublish: false };
   Object.defineProperty(room.localParticipant, 'permissions', { value: permissions });
   const media = { microphone: true, camera: true };
-  const trackManager = new TrackManager({
+  // A variable, not an inline literal: branches that add the isDND gate to
+  // TrackManagerDeps then accept it, branches without it ignore it.
+  // Track methods are mocked below; DND gating runs through DoNotDisturb.
+  const trackManagerDeps = {
+    isDND: () => false,
     getRoom: () => currentRoom,
     isSignalOpen: () => true,
     onTrackPublished: () => {},
     onAllTracksUnpublished: () => {},
     ensureConnected: async () => {},
-  });
+  };
+  const trackManager = new TrackManager(trackManagerDeps);
   const mic = vi.spyOn(trackManager, 'setMicrophoneEnabled').mockImplementation((enabled) => {
     media.microphone = enabled;
     return Promise.resolve();
