@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocalVideoTrack, Room } from 'livekit-client';
+import { AVManager } from './avManager';
+
+type Publication = { track: FakeTrack; kind: string; source: string };
+type FakeTrack = { kind: string; mediaStreamTrack: EventTarget & { readyState: string } };
+
+const captured = vi.hoisted(() => ({ audio: [] as EventTarget[], video: [] as EventTarget[] }));
+
+const makeTrack = vi.hoisted(() => (kind: 'audio' | 'video') => {
+  const mediaStreamTrack = Object.assign(new EventTarget(), {
+    id: `${kind}-${captured[kind].length}`,
+    kind,
+    readyState: 'live',
+    enabled: true,
+  });
+  captured[kind].push(mediaStreamTrack);
+  return { kind, mediaStreamTrack, setEnabled: () => {}, stop: () => {} };
+});
+
+vi.mock('livekit-client', () => ({
+  createLocalTracks: vi.fn(() => Promise.resolve([makeTrack('video')])),
+  LocalVideoTrack: class {},
+  Room: class {
+    localParticipant = makeParticipant();
+    disconnect = () => Promise.resolve();
+    on = () => this;
+    off = () => this;
+  },
+}));
+
+vi.mock('./audio/buildAudioPipeline', () => ({
+  buildAudioPipeline: vi.fn(() => Promise.resolve(makeTrack('audio'))),
+}));
+
+function makeParticipant() {
+  const trackPublications = new Map<string, Publication>();
+  return {
+    trackPublications,
+    publishTrack: vi.fn((track: FakeTrack) => {
+      const source = track.kind === 'audio' ? 'microphone' : 'camera';
+      trackPublications.set(source, { track, kind: track.kind, source });
+      return Promise.resolve();
+    }),
+    unpublishTrack: vi.fn(() => Promise.resolve()),
+    setTrackSubscriptionPermissions: vi.fn(),
+  };
+}
+
+function setup() {
+  const manager = new AVManager({ baseUrl: 'http://localhost:2568', identity: 'me', useVideo: true });
+  const room = new Room();
+  manager.current = room;
+  const publishTrack = vi.mocked(room.localParticipant.publishTrack);
+  const publishedKinds = () => publishTrack.mock.calls.map(([track]) => (track as unknown as LocalVideoTrack).kind);
+  return { manager, publishTrack, publishedKinds };
+}
+
+function endByBrowser(track: EventTarget | undefined) {
+  if (!track) throw new Error('no captured track');
+  Object.assign(track, { readyState: 'ended' });
+  track.dispatchEvent(new Event('ended'));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  captured.audio.length = 0;
+  captured.video.length = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('AVManager DND cancels ended-track recovery', () => {
+  it('drops the pending microphone republish even when DND ends before the mic was disabled', async () => {
+    const { manager, publishedKinds } = setup();
+    await manager.setMicrophoneEnabled(true);
+    endByBrowser(captured.audio[0]);
+
+    // Toggled back off before the asynchronous DND side effects could start.
+    void manager.setDoNotDisturb(true);
+    void manager.setDoNotDisturb(false);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(publishedKinds()).toEqual(['audio']);
+  });
+});

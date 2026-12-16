@@ -15,6 +15,11 @@ export type MicReleaseTimerSlot = {
 
 export function resetMicEndedBreaker(attempts: { value: number }, republish: MicRepublishTimerSlot): void {
   attempts.value = 0;
+  cancelMicRepublish(republish);
+}
+
+/** Drop a pending auto-republish without forgiving the breaker's attempt count. */
+export function cancelMicRepublish(republish: MicRepublishTimerSlot): void {
   if (republish.timer) {
     clearTimeout(republish.timer);
     republish.timer = null;

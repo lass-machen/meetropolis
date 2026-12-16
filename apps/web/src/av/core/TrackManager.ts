@@ -27,6 +27,7 @@ import {
 } from './trackRecovery';
 import {
   cancelMicHardwareRelease as cancelMicHardwareReleaseHelper,
+  cancelMicRepublish as cancelMicRepublishHelper,
   resetMicEndedBreaker as resetMicEndedBreakerHelper,
   scheduleMicHardwareRelease as scheduleMicHardwareReleaseHelper,
   type MicReleaseTimerSlot,
@@ -271,6 +272,10 @@ export class TrackManager implements Disposable {
       if (this._disposed) return;
       await this.applyCameraDesired();
     });
+  }
+
+  cancelMicRecovery(): void {
+    cancelMicRepublishHelper(this._micRepublish);
   }
 
   cancelCameraRecovery(): void {
@@ -549,6 +554,7 @@ export class TrackManager implements Disposable {
       applyMicrophoneDesired: () => this.applyMicrophoneDesired(),
       isDisposed: () => this._disposed,
       isMicDesired: () => this._state.microphone.desired,
+      isDND: () => this.deps.isDND(),
     });
     this._micEndedAttempts = attempts.value;
   }

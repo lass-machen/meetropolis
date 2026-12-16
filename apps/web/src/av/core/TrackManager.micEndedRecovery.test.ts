@@ -60,9 +60,9 @@ function makeRoom() {
   return { localParticipant } as any;
 }
 
-function makeTM(room: any) {
+function makeTM(room: any, isDND: () => boolean = () => false) {
   return new TrackManager({
-    isDND: () => false,
+    isDND,
     getRoom: () => room,
     isSignalOpen: () => true,
     onTrackPublished: vi.fn(),
@@ -249,5 +249,67 @@ describe('TrackManager mic ended-by-browser recovery', () => {
     await vi.advanceTimersByTimeAsync(6000);
     expect(tm._micEndedAttempts).toBeGreaterThan(5);
     expect(room.localParticipant.publishTrack.mock.calls.length).toBe(afterNudge);
+  });
+
+  it('plans no republish when the track ends while DND is on', async () => {
+    vi.useFakeTimers();
+    const room = makeRoom();
+    let dnd = false;
+    const tm = makeTM(room, () => dnd);
+    await tm.setMicrophoneEnabled(true);
+
+    dnd = true;
+    latestMic!.mst.fireEnded();
+
+    expect(tm._micRepublish.timer).toBeNull();
+  });
+
+  it('does not republish when DND starts between the track end and the timer', async () => {
+    vi.useFakeTimers();
+    const enumerateDevices = vi.fn(() => Promise.resolve([]));
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      value: { enumerateDevices },
+      configurable: true,
+      writable: true,
+    });
+    const room = makeRoom();
+    let dnd = false;
+    const tm = makeTM(room, () => dnd);
+    await tm.setMicrophoneEnabled(true);
+    tm._state.microphone.preferredDeviceId = 'my-mic';
+    const apply = vi.spyOn(tm, 'applyMicrophoneDesired');
+
+    latestMic!.mst.fireEnded();
+    dnd = true;
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(enumerateDevices).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not republish when DND starts while the preferred device is looked up', async () => {
+    vi.useFakeTimers();
+    let dnd = false;
+    const enumerateDevices = vi.fn(() => {
+      dnd = true;
+      return Promise.resolve([{ kind: 'audioinput', deviceId: 'my-mic' }]);
+    });
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      value: { enumerateDevices },
+      configurable: true,
+      writable: true,
+    });
+    const room = makeRoom();
+    const tm = makeTM(room, () => dnd);
+    await tm.setMicrophoneEnabled(true);
+    tm._state.microphone.preferredDeviceId = 'my-mic';
+    const apply = vi.spyOn(tm, 'applyMicrophoneDesired');
+
+    latestMic!.mst.fireEnded();
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(enumerateDevices).toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
   });
 });
