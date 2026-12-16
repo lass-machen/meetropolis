@@ -38,6 +38,7 @@ import { resolveMetricsBind, startMetricsServer, type MetricsServer } from './op
 import { createToolsRoute, parseToolsApiOrigins, toolsBaseCsp } from './ops/toolsRoute.js';
 import { resolvePublicPort } from './ops/startupConfigFindings.js';
 import { installOriginGuard } from './ops/originGuard.js';
+import { internalPathGuard } from './ops/internalPathGuard.js';
 import { createWsUpgradeLimiter, resolveWsUpgradeLimit, type WsUpgradeLimitSettings } from './ops/wsUpgradeLimit.js';
 import {
   ALLOWED_MAX_AGE,
@@ -132,6 +133,10 @@ try {
 }
 
 app.use(helmet({ contentSecurityPolicy: false }));
+// Serve /internal under exactly one spelling: every other spelling (letter
+// case, encoding, slashes) gets 404 before any route, including the
+// enterprise ones. See ops/internalPathGuard.ts.
+app.use(internalPathGuard());
 // Force revalidation on dynamic public/billing/admin API responses (see
 // dynamicCacheControl.ts). Registered before the route table (registerApi
 // below) so the header lands on every matching response by default; a

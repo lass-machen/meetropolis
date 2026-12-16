@@ -1,6 +1,8 @@
 /**
  * Origin access over the real HTTP, matchmaking and websocket path: one
  * allowlist (CORS_ORIGIN) decides for every entry point.
+ * The same real process also proves that the /internal path guard sits in
+ * front of every route (see ops/internalPathGuard.ts).
  *
  * The server runs as a real child process (the same pattern as
  * metricsAccess.integration.test.ts), so the Express middleware, the Colyseus
@@ -219,6 +221,23 @@ describe('origin access', { timeout: 180_000 }, () => {
     expect(header(result, 'access-control-allow-origin')).toBe('');
   });
 
+  it.each(['/INTERNAL/livekit/webhook', '/Internal/livekit/webhook', '//internal/livekit/webhook'])(
+    'answers 404 for the non-canonical internal path %s before any route',
+    async (pathname) => {
+      const result = await probeRawPath('POST', production, pathname, {
+        'content-type': 'application/webhook+json',
+      });
+      expect(result.status).toBe(404);
+    },
+  );
+
+  it('lets the canonical internal path reach the webhook, which wants a signature', async () => {
+    const result = await probeRawPath('POST', production, '/internal/livekit/webhook', {
+      'content-type': 'application/webhook+json',
+    });
+    expect(result.status).toBe(401);
+  });
+
   it('passes an originless matchmaking request on to matchmaking', async () => {
     // joinById of an unknown room: reaches matchmaking without creating a room.
     const result = await probe('POST', publicUrl(production, '/matchmake/joinById/originless-probe'), {
@@ -248,6 +267,32 @@ function probe(method: string, url: string, headers: Record<string, string> = {}
         method,
         headers,
       },
+      (response) => {
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => {
+          body += chunk;
+        });
+        response.on('end', () => {
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, body });
+        });
+      },
+    );
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+/** Like probe, but the path goes on the wire exactly as written (no URL normalization). */
+function probeRawPath(
+  method: string,
+  server: RunningServer,
+  rawPath: string,
+  headers: Record<string, string> = {},
+): Promise<HttpProbe> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: '127.0.0.1', port: server.port, path: rawPath, method, headers },
       (response) => {
         let body = '';
         response.setEncoding('utf8');

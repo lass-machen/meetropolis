@@ -81,3 +81,12 @@ it('bounds raw request bodies', async () => {
     .send('x'.repeat(65 * 1024));
   expect(res.status).toBe(413);
 });
+it.each(['/INTERNAL/livekit/webhook', '/internal/LiveKit/Webhook'])(
+  'matches %s only in its exact spelling',
+  async (path) => {
+    const res = await request(app()).post(path).set('Content-Type', 'application/webhook+json').send('{}');
+    // Falls through to the fallback of the test app instead of the webhook handler.
+    expect(res.status).toBe(429);
+    expect(sync).not.toHaveBeenCalled();
+  },
+);

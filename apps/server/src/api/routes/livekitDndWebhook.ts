@@ -7,7 +7,9 @@ import { requestDndPublishSync } from '../../rooms/lifecycle/dndPublishEnforcer.
 
 /** Install before global body parsers, tenancy and API rate limiting. */
 export function registerLivekitDndWebhook(app: express.Application): void {
-  app.post(
+  // Case-sensitive on purpose: internal routes answer to exactly one spelling.
+  const router = express.Router({ caseSensitive: true });
+  router.post(
     '/internal/livekit/webhook',
     express.raw({ type: 'application/webhook+json', limit: '64kb', inflate: false }),
     async (req, res) => {
@@ -41,4 +43,5 @@ export function registerLivekitDndWebhook(app: express.Application): void {
       res.status(204).end();
     },
   );
+  app.use(router);
 }
