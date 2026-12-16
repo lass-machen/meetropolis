@@ -1,8 +1,8 @@
 /**
  * Run against an assigned teststack using the standard slot environment.
- * Microphones use browser-local synthetic audio. DND_SYNTHETIC_CAMERA=1 opts
- * into a canvas camera when the browser has no native fake video device.
- * PW_WS_ENDPOINT is handled by the project's Playwright configuration.
+ * Microphones and cameras are synthesized in the browser (tone and canvas), so
+ * the spec needs no capture device, local or remote.
+ * PW_WS_ENDPOINT connects the chromium project to a remote browser server.
  */
 import type { TestInfo } from '@playwright/test';
 

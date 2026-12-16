@@ -45,7 +45,7 @@ function installSyntheticMicrophone(): void {
   };
 }
 
-// Opt-in test camera for remote servers without native fake capture devices.
+// Always installed: a remote run-server drops the fake-device launch args, so its browser has no camera.
 function installSyntheticCamera(): void {
   const devices = navigator.mediaDevices;
   const nativeCapture = devices.getUserMedia.bind(devices);
@@ -123,7 +123,7 @@ export async function joinDndUsers(roomUsers: RoomUsersFactory, stack: TestStack
   for (const participant of [sender, listener]) {
     const { page, user } = participant;
     await page.addInitScript(installSyntheticMicrophone);
-    if (process.env.DND_SYNTHETIC_CAMERA === '1') await page.addInitScript(installSyntheticCamera);
+    await page.addInitScript(installSyntheticCamera);
     await page.addInitScript(installMediaFlowObserver);
     const connected = page.waitForEvent('console', {
       predicate: (message) => /\[manager\.connected\]/.test(message.text()),
