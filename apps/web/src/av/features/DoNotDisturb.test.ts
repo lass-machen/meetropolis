@@ -425,6 +425,28 @@ describe('DoNotDisturb', () => {
         }
       },
     );
+
+    it('does not restore media saved in the previous room after the manager switches rooms', async () => {
+      vi.useFakeTimers();
+      const f = managerDndRestoreFixture();
+      await f.manager.setDoNotDisturb(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.dnd.state).toMatchObject({ micBeforeDND: true, camBeforeDND: true });
+
+      // The manager has to drop the saved intent: by the time DND ends, the
+      // restore is bound to the new room and no longer sees that it changed.
+      f.manager.current = f.replaceRoom();
+      await f.manager.setDoNotDisturb(false);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(f.media).toEqual({ microphone: false, camera: false });
+      expect(f.mic).not.toHaveBeenCalledWith(true);
+      expect(f.cam).not.toHaveBeenCalledWith(true);
+      expect(f.dnd.state).toMatchObject({ micBeforeDND: false, camBeforeDND: false });
+      f.manager.dispose();
+      f.releaseLeave();
+      await vi.advanceTimersByTimeAsync(6000);
+    });
   });
 
   describe('stopMicOnMute integration (real TrackManager)', () => {
