@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LocalVideoTrack, Room } from 'livekit-client';
+import { Room } from 'livekit-client';
 import { AVManager } from './avManager';
 
 type Publication = { track: FakeTrack; kind: string; source: string };
 type FakeTrack = { kind: string; mediaStreamTrack: EventTarget & { readyState: string } };
 
-const captured = vi.hoisted(() => ({ audio: [] as EventTarget[], video: [] as EventTarget[] }));
+const captured = vi.hoisted(() => ({
+  audio: [] as EventTarget[],
+  video: [] as EventTarget[],
+  published: [] as string[],
+}));
 
 const makeTrack = vi.hoisted(() => (kind: 'audio' | 'video') => {
   const mediaStreamTrack = Object.assign(new EventTarget(), {
@@ -40,6 +44,7 @@ function makeParticipant() {
     publishTrack: vi.fn((track: FakeTrack) => {
       const source = track.kind === 'audio' ? 'microphone' : 'camera';
       trackPublications.set(source, { track, kind: track.kind, source });
+      captured.published.push(track.kind);
       return Promise.resolve();
     }),
     unpublishTrack: vi.fn(() => Promise.resolve()),
@@ -52,8 +57,7 @@ function setup() {
   const room = new Room();
   manager.current = room;
   const publishTrack = vi.mocked(room.localParticipant.publishTrack);
-  const publishedKinds = () => publishTrack.mock.calls.map(([track]) => (track as unknown as LocalVideoTrack).kind);
-  return { manager, publishTrack, publishedKinds };
+  return { manager, publishTrack };
 }
 
 function endByBrowser(track: EventTarget | undefined) {
@@ -66,14 +70,33 @@ beforeEach(() => {
   vi.useFakeTimers();
   captured.audio.length = 0;
   captured.video.length = 0;
+  captured.published.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
 });
 
 describe('AVManager DND cancels ended-track recovery', () => {
+  it('drops the pending camera recovery even when DND ends before the camera was disabled', async () => {
+    const { manager, publishTrack } = setup();
+    await manager.setCameraEnabled(true);
+    // A microphone publish that never settles keeps the mic queue busy, so DND
+    // cannot reach its camera-disable step before it is switched off again.
+    publishTrack.mockImplementationOnce(() => new Promise<never>(() => {}));
+    void manager.setMicrophoneEnabled(true);
+    await vi.advanceTimersByTimeAsync(0);
+    endByBrowser(captured.video[0]);
+
+    await manager.setDoNotDisturb(true);
+    await vi.advanceTimersByTimeAsync(50);
+    await manager.setDoNotDisturb(false);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(captured.published.filter((kind) => kind === 'video')).toHaveLength(1);
+  });
+
   it('drops the pending microphone republish even when DND ends before the mic was disabled', async () => {
-    const { manager, publishedKinds } = setup();
+    const { manager } = setup();
     await manager.setMicrophoneEnabled(true);
     endByBrowser(captured.audio[0]);
 
@@ -82,6 +105,6 @@ describe('AVManager DND cancels ended-track recovery', () => {
     void manager.setDoNotDisturb(false);
     await vi.advanceTimersByTimeAsync(300);
 
-    expect(publishedKinds()).toEqual(['audio']);
+    expect(captured.published).toEqual(['audio']);
   });
 });
