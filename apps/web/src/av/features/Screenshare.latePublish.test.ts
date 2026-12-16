@@ -142,6 +142,26 @@ describe('Screenshare asynchronous cancellation', () => {
     expect(createLocalScreenTracks).not.toHaveBeenCalled();
   });
 
+  it('does not start a connection when DND turns on during capture', async () => {
+    const { deps, first, second, enableDnd, publishTrack } = setup();
+    deps.isSignalOpen = () => false;
+    const ensureConnected = vi.spyOn(deps, 'ensureConnected');
+    const getRoom = vi.spyOn(deps, 'getRoom');
+    vi.mocked(createLocalScreenTracks).mockImplementation(() => {
+      enableDnd();
+      return Promise.resolve([first.track, second.track]);
+    });
+
+    expect(await new Screenshare(deps).start()).toBe(false);
+
+    expect(ensureConnected).not.toHaveBeenCalled();
+    // Only the initial "already sharing?" probe may look at the room.
+    expect(getRoom).toHaveBeenCalledTimes(1);
+    expect(publishTrack).not.toHaveBeenCalled();
+    expect(first.mediaStreamTrack.readyState).toBe('ended');
+    expect(second.mediaStreamTrack.readyState).toBe('ended');
+  });
+
   it('stops every captured track and removes partial publications when publishing fails', async () => {
     const { deps, first, second, publishTrack, trackPublications } = setup();
     vi.mocked(createLocalScreenTracks).mockResolvedValue([first.track, second.track]);
