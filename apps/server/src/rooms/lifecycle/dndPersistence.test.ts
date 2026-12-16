@@ -43,3 +43,16 @@ it('bounds retries, counts failed writes and lets the next toggle proceed', asyn
   expect(calls).toBe(4);
   expect((await dndPersistFailures.get()).values[0]?.value).toBe(3);
 });
+
+it('logs the failure class of a write without its message', async () => {
+  const { logger } = await import('../../logger.js');
+  vi.mocked(logger.warn).mockClear();
+  const persist = createDndPersistence(() => Promise.reject(new TypeError('db.x is not a function: detail')), []);
+  expect(await persist('a', 't', true)).toBe(false);
+  expect(logger.warn).toHaveBeenCalledWith({
+    event: 'av.dnd_persist_failed',
+    tenantId: 't',
+    attempt: 1,
+    errorName: 'TypeError',
+  });
+});

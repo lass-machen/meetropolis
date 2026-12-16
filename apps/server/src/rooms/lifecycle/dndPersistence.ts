@@ -13,9 +13,12 @@ export function createDndPersistence(write: WriteDnd, retryMs = [100, 500, 2000]
       try {
         await write(sessionId, tenantId, dnd);
         return true;
-      } catch {
+      } catch (error: unknown) {
         dndPersistFailures.inc();
-        logger.warn({ event: 'av.dnd_persist_failed', tenantId, attempt: index + 1 });
+        // The class tells a missing table or stale client apart from an outage;
+        // database messages are not logged.
+        const errorName = error instanceof Error ? error.name : typeof error;
+        logger.warn({ event: 'av.dnd_persist_failed', tenantId, attempt: index + 1, errorName });
         const gap = retryMs[index];
         if (gap === undefined) return false;
         await new Promise<void>((resolve) => setTimeout(resolve, gap));
