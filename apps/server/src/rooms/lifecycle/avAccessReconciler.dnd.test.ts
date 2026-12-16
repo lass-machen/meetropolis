@@ -25,6 +25,7 @@ vi.mock('../../api/utils/authHelpers.js', () => ({ getJwtSecret: () => 'dnd-reco
 import { startAvAccessReconciler } from './avAccessReconciler.js';
 
 afterEach(() => {
+  vi.clearAllMocks();
   vi.unstubAllEnvs();
   globalThis.activeWorldRooms = undefined;
 });
@@ -99,6 +100,35 @@ it('reconciles mismatches only for session-bound users who retain tenant access'
       ['acme:world', 'expired'],
       ['acme:world', 'removed'],
     ]);
+  } finally {
+    await reconciler.stop();
+  }
+});
+
+it('applies durable DND only to the tenant it was set in', async () => {
+  vi.stubEnv('LIVEKIT_URL', 'ws://127.0.0.1:9');
+  vi.stubEnv('LIVEKIT_API_KEY', 'unit-value');
+  vi.stubEnv('LIVEKIT_API_SECRET', 'unit-value');
+  mocks.listRooms.mockResolvedValue([{ name: 'alpha:world' }, { name: 'beta:world' }]);
+  mocks.listParticipants.mockImplementation(() => Promise.resolve([participant('user', true)]));
+  const prisma = {
+    tenant: {
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'tenant-a', slug: 'alpha' },
+        { id: 'tenant-b', slug: 'beta' },
+      ]),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    session: {
+      findMany: vi.fn().mockResolvedValue([{ id: 'user', userId: 'user', avDoNotDisturb: [{ tenantId: 'tenant-b' }] }]),
+    },
+    membership: { findUnique: vi.fn().mockResolvedValue({ role: 'member', expiresAt: null }) },
+  } as unknown as Parameters<typeof startAvAccessReconciler>[0];
+  const reconciler = startAvAccessReconciler(prisma);
+  try {
+    await reconciler.runRound();
+    expect(mocks.request.mock.calls).toEqual([['beta', 'user']]);
+    expect(mocks.remove).not.toHaveBeenCalled();
   } finally {
     await reconciler.stop();
   }
