@@ -508,6 +508,21 @@ answers `429` with a `Retry-After` header instead of a handshake.
 gateway joins from inside the server process and the npc-service runs in
 its own container: both share the budget of their source address.
 
+The timeouts of the public HTTP server are set with
+`HTTP_KEEP_ALIVE_TIMEOUT_MS` (default 125000), `HTTP_HEADERS_TIMEOUT_MS`
+(default 60000) and `HTTP_REQUEST_TIMEOUT_MS` (default 300000), each a
+decimal integer between 1000 and 86400000, with the headers timeout not
+above the request timeout. The keep-alive timeout has to lie above the
+idle timeout the reverse proxy keeps for its upstream connections
+(Traefik 90 s, Caddy 120 s, nginx 60 s in the upstream block): otherwise
+the proxy sends a request on a connection the server is closing at that
+moment and answers 502 sporadically. Node's own default would be 5 s. The
+headers timeout counts from the first byte of a request, not while a
+connection idles. The request timeout bounds receiving the whole request
+including the upload body (single uploads go up to 100 MiB), so slow
+uplinks need a higher value; a proxy can impose its own, stricter read
+limit (Traefik entrypoint `respondingTimeouts.readTimeout`, default 60 s).
+
 Every production start path (server entrypoint, migration service, and
 the server process itself) enforces the credential policy below before
 any migration, seed, or listen work. A violation stops the start and
