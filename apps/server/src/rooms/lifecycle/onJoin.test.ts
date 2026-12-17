@@ -33,6 +33,7 @@ vi.mock('./ghostDetection.js', () => ({
 
 vi.mock('../handlers/sessionHandlers.js', () => ({
   takeOverExistingSessions: vi.fn(),
+  evictSupersededJoin: vi.fn(),
 }));
 
 const completePendingJoinMock = vi.fn((..._args: unknown[]) => Promise.resolve());
@@ -43,7 +44,8 @@ vi.mock('./onJoin.completion.js', () => ({
 import { performOnJoin } from './onJoin.js';
 import { enforceOssLimit, enforceTenantLimits } from './onJoin.limiter.js';
 import { findExistingSession } from './ghostDetection.js';
-import { takeOverExistingSessions } from '../handlers/sessionHandlers.js';
+import { evictSupersededJoin, takeOverExistingSessions } from '../handlers/sessionHandlers.js';
+import { rememberJoinAttempt } from './joinAttempt.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
 import type { Client } from '@colyseus/core';
 
@@ -54,6 +56,7 @@ const mockTakeOverExistingSessions = vi.mocked(takeOverExistingSessions);
 
 function makeRoom(): WorldRoom {
   return {
+    clients: [],
     pendingLeaves: new Map(),
     lastSeen: new Map(),
     state: { players: new Map() },
@@ -65,6 +68,7 @@ const fakePlayerClass = class {} as unknown as typeof PlayerCtor;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  completePendingJoinMock.mockReset().mockResolvedValue();
   mockEnforceOssLimit.mockResolvedValue(false);
   mockEnforceTenantLimits.mockResolvedValue(false);
   mockFindExistingSession.mockReturnValue(null);
@@ -167,7 +171,7 @@ describe('performOnJoin: newest-wins takeover (E3.4)', () => {
     await performOnJoin(room, activeRooms, client, {}, fakePlayerClass);
 
     expect(completePendingJoinMock).toHaveBeenCalledWith(room, client, {}, 'user-real', fakePlayerClass);
-    expect(mockTakeOverExistingSessions).toHaveBeenCalledWith(activeRooms, 'user-real', 'new-sid');
+    expect(mockTakeOverExistingSessions).toHaveBeenCalledWith(activeRooms, 'user-real', 'new-sid', client);
   });
 
   it('does NOT take over when the new join failed to materialize (e.g. expired guest)', async () => {
@@ -187,6 +191,70 @@ describe('performOnJoin: newest-wins takeover (E3.4)', () => {
 
     await performOnJoin(room, activeRooms, client, {}, fakePlayerClass);
 
+    expect(mockTakeOverExistingSessions).not.toHaveBeenCalled();
+  });
+});
+
+describe('performOnJoin: attempt ordering', () => {
+  const instance = 'instance-0123456789';
+  function makeClient(sessionId: string): Client {
+    return { sessionId, auth: { identity: 'user-real', isNpc: false, zonePrivacyVersion: 1 } } as Client;
+  }
+
+  it('evicts a stale attempt before completion or takeover', async () => {
+    const room = makeRoom();
+    const older = makeClient('older');
+    const newer = makeClient('newer');
+    room.clients.push(older, newer);
+    rememberJoinAttempt(newer, { instance, seq: 2 });
+
+    await performOnJoin(room, new Set([room]), older, { clientInstance: instance, joinAttempt: 1 }, fakePlayerClass);
+
+    expect(evictSupersededJoin).toHaveBeenCalledExactlyOnceWith(room, older, 'user-real');
+    expect(completePendingJoinMock).not.toHaveBeenCalled();
+    expect(mockTakeOverExistingSessions).not.toHaveBeenCalled();
+  });
+
+  it('evicts an attempt when a newer join starts while its completion is pending', async () => {
+    const room = makeRoom();
+    const active = new Set([room]);
+    const older = makeClient('older');
+    const newer = makeClient('newer');
+    room.clients.push(older, newer);
+    let finishOlder!: () => void;
+    let startedOlder!: () => void;
+    const started = new Promise<void>((resolve) => (startedOlder = resolve));
+    const pending = new Promise<void>((resolve) => (finishOlder = resolve));
+    mockFindExistingSession.mockReturnValueOnce({ room, sessionId: 'previous', client: makeClient('previous') });
+    completePendingJoinMock.mockImplementation((_room, joining) => {
+      if (joining === older) {
+        startedOlder();
+        return pending;
+      }
+      return Promise.resolve();
+    });
+    const first = performOnJoin(room, active, older, { clientInstance: instance, joinAttempt: 1 }, fakePlayerClass);
+    await started;
+    await performOnJoin(room, active, newer, { clientInstance: instance, joinAttempt: 2 }, fakePlayerClass);
+    finishOlder();
+    await first;
+
+    expect(completePendingJoinMock).toHaveBeenCalledTimes(2);
+    expect(evictSupersededJoin).toHaveBeenCalledExactlyOnceWith(room, older, 'user-real');
+    expect(mockTakeOverExistingSessions).not.toHaveBeenCalled();
+  });
+
+  it('keeps legacy joins without options on the completion path', async () => {
+    const room = makeRoom();
+    const joining = makeClient('legacy');
+    const newer = makeClient('newer');
+    rememberJoinAttempt(newer, { instance, seq: 2 });
+    room.clients.push(joining, newer);
+
+    await performOnJoin(room, new Set([room]), joining, undefined, fakePlayerClass);
+
+    expect(completePendingJoinMock).toHaveBeenCalledExactlyOnceWith(room, joining, {}, 'user-real', fakePlayerClass);
+    expect(evictSupersededJoin).not.toHaveBeenCalled();
     expect(mockTakeOverExistingSessions).not.toHaveBeenCalled();
   });
 });

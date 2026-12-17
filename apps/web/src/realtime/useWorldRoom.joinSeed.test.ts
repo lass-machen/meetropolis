@@ -111,6 +111,7 @@ describe('setupRoomHandlers join seed', () => {
         coolDownUntilRef: makeRef(0),
         hasReceivedFullStateRef: makeRef(false),
         terminalOverlayRef: makeRef(false),
+        connectAttemptRef: makeRef(0),
       },
       recentPresenceRef: makeRef([]),
       scheduleBuildParticipantList: vi.fn(),

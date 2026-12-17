@@ -126,6 +126,11 @@ function showTerminalOverlay(
   }
 }
 
+/** True when the error ends the connection behind an overlay instead of a reconnect. */
+export function isTerminalConnectionError(info: ConnectionErrorInfo): boolean {
+  return classifyTerminalError(info) !== null;
+}
+
 /** Shows the overlay for a terminal error and returns true; false when the
  * error is not terminal and the caller should fall back to a backoff reconnect. */
 export function routeTerminalConnectionError(info: ConnectionErrorInfo, ctx: ConnectionErrorRouteContext): boolean {
@@ -143,6 +148,14 @@ export function routeTerminalConnectionError(info: ConnectionErrorInfo, ctx: Con
 
   ctx.colyseusRef.current = null;
   ctx.refs.connectingRef.current = false;
+  // The overlay owns the connection from now on: a reconnect that an earlier
+  // non-terminal loss planned must not fire behind it, and a join still in
+  // flight is abandoned (see performConnect).
+  if (ctx.refs.reconnectTimerRef.current) {
+    clearTimeout(ctx.refs.reconnectTimerRef.current);
+    ctx.refs.reconnectTimerRef.current = null;
+  }
+  ctx.refs.connectAttemptRef.current += 1;
   // The room's own leave event follows its error event; it must not reconnect
   // behind the overlay (see handleLeave).
   ctx.refs.terminalOverlayRef.current = true;

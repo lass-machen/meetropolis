@@ -4,7 +4,8 @@ import { logger } from '../lib/logger';
 import type { UseWorldRoomArgs, ConnectionRefs } from './types';
 import type { ApiPresence } from '../features/participants/presence';
 import type { WorldRoom } from '../types/colyseus';
-import { useColyseusConnection, type ColyseusErrorPayload } from './hooks/useColyseusConnection';
+import { extractErrorInfo, useColyseusConnection, type ColyseusErrorPayload } from './hooks/useColyseusConnection';
+import { isTerminalConnectionError } from './hooks/connectionErrorRouting';
 import { setupPlayerHandlers } from './handlers/playerHandlers';
 import { setupBubbleHandlers } from './handlers/bubbleHandlers';
 import { setupEditorHandlers } from './handlers/editorHandlers';
@@ -122,9 +123,6 @@ export function setupRoomHandlers(setup: SetupRoomHandlersArgs): void {
     recentPresenceRef,
     scheduleBuildParticipantList,
     scheduleRefreshRosterFromRemotes,
-    handleError,
-    handleLeave,
-    attemptConnect,
   } = setup;
   const { hasReceivedFullStateRef } = connectionRefs;
   const {
@@ -216,19 +214,76 @@ export function setupRoomHandlers(setup: SetupRoomHandlersArgs): void {
 
   setupRosterOnStateChange(room, args, setRoster, me);
 
+  registerRoomLossHandlers(setup);
+}
+
+function registerRoomLossHandlers(setup: SetupRoomHandlersArgs): void {
+  const { room, scope, args, handleError, handleLeave, attemptConnect } = setup;
+  const { colyseusRef } = args;
+
   // Setup error and leave handlers.
   // Colyseus invokes the callback as `(code: number, message?: string)`;
   // see node_modules/@colyseus/sdk/build/Room.d.ts. The payload is forwarded
   // as a positional tuple; `extractErrorInfo` decodes the `number | object`
   // first slot so the close-code reaches the billing/limit classifier below.
+  // A room reports its loss at most once, and only while it is still the
+  // current room. Without this guard a superseded room could act on the shared
+  // connection refs after the reconnect already joined again: its late leave
+  // nulled the live room and planned a second join, the server took the live
+  // session over and kicked it with 4007, and the user saw "signed in on
+  // another device" although only one client was open.
+  const claimLoss = createRoomLossClaim(room, colyseusRef, () => scope.disposed);
   room.onError?.((code: number, message?: string) => {
     const ev: ColyseusErrorPayload[] = message !== undefined ? [code, message] : [code];
+    if (!claimLoss(isTerminalConnectionError(extractErrorInfo(ev)))) return;
     handleError(ev, scope.disposed, () => void attemptConnect());
   });
 
   room.onLeave?.((code?: number) => {
+    if (!claimLoss(false)) return;
     handleLeave(code, scope.disposed, () => void attemptConnect());
   });
+}
+
+/**
+ * Decides whether a loss event (error or leave) of `room` may act on the shared
+ * connection refs; call it with whether the event is a terminal error.
+ *
+ * - The first loss event counts while `room` is `colyseusRef.current`.
+ * - After a non-terminal first loss the room has no successor until the
+ *   reconnect installs one (`colyseusRef.current` is null). A terminal error
+ *   in that window still counts: a takeover by another device (4007) shows its
+ *   overlay and stops the planned reconnect instead of being swallowed.
+ * - Everything else is stale: further events, events of a room another room
+ *   replaced, and events after the effect that installed the room was cleaned up.
+ *
+ * Exported for tests.
+ */
+export function createRoomLossClaim(
+  room: WorldRoom,
+  colyseusRef: UseWorldRoomArgs['colyseusRef'],
+  isScopeDisposed: () => boolean = () => false,
+): (terminal: boolean) => boolean {
+  let state: 'live' | 'lost' | 'done' = 'live';
+  return (terminal) => {
+    if (isScopeDisposed()) {
+      state = 'done';
+      return false;
+    }
+    if (state === 'live' && colyseusRef.current === room) {
+      state = terminal ? 'done' : 'lost';
+      return true;
+    }
+    if (state === 'lost' && terminal && colyseusRef.current === null) {
+      state = 'done';
+      return true;
+    }
+    if (state === 'live') {
+      state = 'done';
+      logger.debug('[useWorldRoom] Ignoring an event of a superseded world room', { sessionId: room.sessionId });
+    }
+    return false;
+  };
 }
 
 function performCleanup(
@@ -260,6 +315,16 @@ function performCleanup(
   if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
 }
 
+/**
+ * Releases the connect attempt of a cleaned-up effect: a join still in flight
+ * is abandoned (it leaves its room once it settles, see performConnect), and
+ * the next effect may connect at once instead of waiting for it.
+ */
+function abandonConnectAttempt(connectionRefs: ConnectionRefs): void {
+  connectionRefs.connectAttemptRef.current += 1;
+  connectionRefs.connectingRef.current = false;
+}
+
 export function useWorldRoom(args: UseWorldRoomArgs) {
   const { apiBase, me, buildParticipantList } = args;
 
@@ -274,6 +339,7 @@ export function useWorldRoom(args: UseWorldRoomArgs) {
   // Serves as a loading gate to avoid the "flash of empty roster" during reconnects.
   const hasReceivedFullStateRef = React.useRef<boolean>(false);
   const terminalOverlayRef = React.useRef<boolean>(false);
+  const connectAttemptRef = React.useRef<number>(0);
 
   const connectionRefs: ConnectionRefs = {
     reconnectAttemptsRef,
@@ -283,6 +349,7 @@ export function useWorldRoom(args: UseWorldRoomArgs) {
     coolDownUntilRef,
     hasReceivedFullStateRef,
     terminalOverlayRef,
+    connectAttemptRef,
   };
 
   // Use connection hook
@@ -312,7 +379,7 @@ export function useWorldRoom(args: UseWorldRoomArgs) {
       // Reconnects are scheduled by connect() itself (single timer owned by
       // performScheduleReconnect), including the terminal give-up state.
       await connect(
-        scope.disposed,
+        () => scope.disposed,
         (room: WorldRoom) => {
           setupRoomHandlers({
             room,
@@ -335,6 +402,7 @@ export function useWorldRoom(args: UseWorldRoomArgs) {
 
     return () => {
       performCleanup(scope, args, reconnectTimerRef);
+      abandonConnectAttempt(connectionRefs);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: apiBase + me?.id gate the Colyseus session correctly; capturing the full callback args or me object would trigger reconnect storms on every auth refresh and kill session isolation
   }, [apiBase, me?.id]);
