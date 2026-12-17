@@ -1,9 +1,9 @@
 import type { Client } from '@colyseus/core';
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { clientStringForLog } from './logSafe.js';
+import { releasePlayerCount } from './playerCount.js';
 
 // Look up an existing session for the given identity across all active
 // rooms. If a stale (ghost) session is found (lastSeen too old or never
@@ -15,7 +15,7 @@ import { clientStringForLog } from './logSafe.js';
 // method `WorldRoom.findExistingSession`, including:
 // - direct delete (no graceful timer) for ghost sessions
 // - cancel pending Graceful-Leave timer if present
-// - decrement `colyseusPlayers` metric
+// - release the session's `colyseusPlayers` count (playerCount.ts)
 // - broadcast `player_left` on the ghost's map (or globally as fallback)
 export function findExistingSession(
   activeRooms: Set<WorldRoom>,
@@ -43,11 +43,7 @@ export function findExistingSession(
           clearTimeout(pendingTimer);
           worldRoom.pendingLeaves.delete(sid);
         }
-        try {
-          colyseusPlayers.dec();
-        } catch {
-          /* metric best-effort */
-        }
+        releasePlayerCount(worldRoom, sid);
         if (mapIdForGhost) {
           broadcastToMap(worldRoom, mapIdForGhost, 'player_left', { id: sid });
         } else {

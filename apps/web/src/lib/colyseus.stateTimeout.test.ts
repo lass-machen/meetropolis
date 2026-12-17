@@ -78,6 +78,20 @@ describe('joinWorld without an initial state', () => {
     expect(await joinError()).toMatchObject({ message: 'colyseus_state_timeout' });
   });
 
+  it('returns a usable room with SDK auto-reconnection disabled', async () => {
+    const room = fakeRoom({ players: new Map() });
+    sdk.joinOrCreate.mockResolvedValue(room);
+
+    const pending = joinWorld('http://localhost:2567', 'user-1', 'User');
+    await vi.advanceTimersByTimeAsync(200);
+    const joined = await pending;
+
+    expect(joined).toBe(room);
+    expect(joined.state.players).toBeInstanceOf(Map);
+    expect(joined.reconnection.enabled).toBe(false);
+    expect(room.leave).not.toHaveBeenCalled();
+  });
+
   it('keeps a room that delivers its state in time', async () => {
     const room = fakeRoom(undefined);
     sdk.joinOrCreate.mockResolvedValue(room);
@@ -88,6 +102,6 @@ describe('joinWorld without an initial state', () => {
 
     expect(await pending).toBe(room);
     expect(room.leave).not.toHaveBeenCalled();
-    expect(room.reconnection.enabled).toBe(true);
+    expect(room.reconnection.enabled).toBe(false);
   });
 });

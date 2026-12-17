@@ -46,6 +46,7 @@ const worldJoins = vi.hoisted(() => ({ joinWorld: vi.fn() }));
 vi.mock('../../lib/colyseus', () => ({
   deriveTenant: () => 'workspace',
   joinWorld: worldJoins.joinWorld,
+  discardWorldRoom: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../../lib/desktopLoader', () => ({ getDesktopModule: () => Promise.resolve(null) }));
 vi.mock('../../lib/logger', () => ({
@@ -186,6 +187,7 @@ describe('start-gate seam (world join <-> AV gate)', () => {
       coolDownUntilRef: { current: 0 },
       hasReceivedFullStateRef: { current: false },
       terminalOverlayRef: { current: false },
+      connectAttemptRef: { current: 0 },
     };
     const colyseusRef: { current: WorldRoom | null } = { current: null };
     // The production seam: the world's resume/suspend drive the real hook.
@@ -247,7 +249,7 @@ describe('start-gate seam (world join <-> AV gate)', () => {
           releaseJoin = resolve;
         }),
     );
-    const joinPromise = performConnect(false, onWorldConnected, baseArgs);
+    const joinPromise = performConnect(() => false, onWorldConnected, baseArgs);
     await flush();
     expect(avStub.construct).not.toHaveBeenCalled();
 
@@ -285,7 +287,7 @@ describe('start-gate seam (world join <-> AV gate)', () => {
     const room2 = { sessionId: 's2', leave: vi.fn() } as unknown as WorldRoom;
     worldJoins.joinWorld.mockResolvedValueOnce(room2);
     await act(async () => {
-      await performConnect(false, onWorldConnected, { ...baseArgs, onReconnect });
+      await performConnect(() => false, onWorldConnected, { ...baseArgs, onReconnect });
     });
     await flush();
     expect(avStub.construct).toHaveBeenCalledTimes(2);

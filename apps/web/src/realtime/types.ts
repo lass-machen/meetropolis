@@ -79,6 +79,13 @@ export interface ConnectionRefs {
    * connect succeeds.
    */
   terminalOverlayRef: React.MutableRefObject<boolean>;
+  /**
+   * Generation of the connect attempt that owns the connection. Every attempt
+   * takes the next number; an effect cleanup or a terminal overlay advances it
+   * as well. An attempt whose number is no longer current when its join settles
+   * is abandoned: it leaves its room and touches no shared ref.
+   */
+  connectAttemptRef: React.MutableRefObject<number>;
 }
 
 export interface SchedulerRefs {

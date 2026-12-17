@@ -1,12 +1,13 @@
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
 import type { Client } from '@colyseus/core';
 import { findExistingSession } from './ghostDetection.js';
 import { enforceOssLimit, enforceTenantLimits } from './onJoin.limiter.js';
 import { completePendingJoin } from './onJoin.completion.js';
-import { takeOverExistingSessions } from '../handlers/sessionHandlers.js';
+import { evictSupersededJoin, takeOverExistingSessions } from '../handlers/sessionHandlers.js';
+import { hasNewerJoinAttempt, readJoinAttempt, rememberJoinAttempt } from './joinAttempt.js';
 import { requireWorldAuth } from './onAuth.js';
+import { releasePlayerCount } from './playerCount.js';
 import { clientStringForLog } from './logSafe.js';
 
 // Cancel any pending Graceful-Leave timers for the joining identity
@@ -30,11 +31,7 @@ function cancelPendingLeavesForIdentity(activeRooms: Set<WorldRoom>, joiningIden
         worldRoom.state.players.delete(sid);
         worldRoom.lastSeen.delete(sid);
         worldRoom.playerTenantKey.delete(sid);
-        try {
-          colyseusPlayers.dec();
-        } catch {
-          /* metric best-effort */
-        }
+        releasePlayerCount(worldRoom, sid);
         logger.info(
           '[WorldRoom] Graceful reconnect: cancelled pending leave for identity',
           clientStringForLog(joiningIdentity),
@@ -79,6 +76,20 @@ export async function performOnJoin(
     return;
   }
 
+  // Join attempts (packages/shared/src/joinAttempt.ts): an attempt that reaches
+  // the server after a newer attempt of the same client instance is stale. The
+  // client gave up on it (join timeout, effect cleanup), so it must neither join
+  // nor take the newer session over. Registered before the first await, so a
+  // still older attempt that is processed concurrently sees this one.
+  const attempt = readJoinAttempt(options);
+  if (attempt) {
+    if (hasNewerJoinAttempt(activeRooms, client, joiningIdentity, attempt)) {
+      evictSupersededJoin(room, client, joiningIdentity);
+      return;
+    }
+    rememberJoinAttempt(client, attempt);
+  }
+
   if (await enforceOssLimit(activeRooms, client)) return;
   if (await enforceTenantLimits(room, activeRooms, options, client, joiningIdentity)) return;
 
@@ -96,10 +107,17 @@ export async function performOnJoin(
   // message or waits on a 2-phase dialog.
   const existing = findExistingSession(activeRooms, room.ghostThresholdMs, joiningIdentity);
   await completePendingJoin(room, client, options || {}, joiningIdentity, PlayerClass);
+  // A newer attempt of the same client instance may have started while this
+  // join awaited the limits and completePendingJoin. Checked again without an
+  // await before the takeover, so a stale attempt never evicts a newer one.
+  if (attempt && hasNewerJoinAttempt(activeRooms, client, joiningIdentity, attempt)) {
+    evictSupersededJoin(room, client, joiningIdentity);
+    return;
+  }
   // Only take over if the new join actually materialized (completePendingJoin
   // can abort early, e.g. expired guest) — otherwise a failed join would
   // wrongly evict the still-valid existing session.
   if (existing && room.state.players.has(client.sessionId)) {
-    takeOverExistingSessions(activeRooms, joiningIdentity, client.sessionId);
+    takeOverExistingSessions(activeRooms, joiningIdentity, client.sessionId, client);
   }
 }
