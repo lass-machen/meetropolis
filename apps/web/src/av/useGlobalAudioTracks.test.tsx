@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { useGlobalAudioTracks } from './useGlobalAudioTracks';
-import { emitAudioTracksChanged } from '../lib/avEvents';
+import { emitAudioTracksChanged, onAudioTracksChanged } from '../lib/avEvents';
 
 function TestHarness({ avRef }: { avRef: React.MutableRefObject<any> }) {
   // The test harness uses an untyped avRef intentionally: mocked room shape only.
@@ -40,6 +40,10 @@ function makeSubscribableRoom() {
     remoteParticipants: new Map<string, any>([['remote1', remoteParticipant]]),
     on: (_event: string, handler: (...args: unknown[]) => void) => {
       seen.push(handler);
+    },
+    off: (_event: string, handler: (...args: unknown[]) => void) => {
+      const index = seen.indexOf(handler);
+      if (index >= 0) seen.splice(index, 1);
     },
   };
   return { room, remoteParticipant, seen };
@@ -99,6 +103,34 @@ async function mountHarness(avRef: React.MutableRefObject<any>) {
 }
 
 describe('useGlobalAudioTracks', () => {
+  it('attaches a track added between the initial snapshot and listener registration', async () => {
+    const { room, remoteParticipant } = makeSubscribableRoom();
+    const lateTrack = makeRemoteAudioTrack('late-mic', 'microphone');
+    const participantValues = room.remoteParticipants.values.bind(room.remoteParticipants);
+    room.remoteParticipants = {
+      values: () => {
+        queueMicrotask(() => {
+          remoteParticipant.trackPublications.set('late-mic', { kind: 'audio', track: lateTrack.track });
+        });
+        return participantValues();
+      },
+    };
+    const avRef = { current: { room, dndEnabled: false } } as React.MutableRefObject<any>;
+    let changeEvents = 0;
+    const unsubscribe = onAudioTracksChanged(() => {
+      changeEvents += 1;
+    });
+    const { cleanup } = await mountHarness(avRef);
+    try {
+      expect(remoteAudios('remote1')).toHaveLength(1);
+      expect(lateTrack.attached).toHaveLength(1);
+      expect(changeEvents).toBeGreaterThan(0);
+    } finally {
+      cleanup();
+      unsubscribe();
+    }
+  });
+
   it.each(['initial', 'subscribed'])('exposes sender identity on %s audio for scoped diagnostics', async (mode) => {
     const { room, remoteParticipant, seen } = makeSubscribableRoom();
     const { track } = makeRemoteAudioTrack('mic', 'microphone');
