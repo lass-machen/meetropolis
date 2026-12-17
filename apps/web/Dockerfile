@@ -64,6 +64,9 @@ COPY --from=builder /workspace/apps/web/dist /usr/share/nginx/html
 # Copy nginx configuration
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 
+# Fail the build on an invalid nginx configuration.
+RUN nginx -t
+
 EXPOSE 5173
 
 CMD ["nginx", "-g", "daemon off;"]
