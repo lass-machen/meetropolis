@@ -1,6 +1,5 @@
 import type { Client } from '@colyseus/core';
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import type { WorldRoom } from '../WorldRoom.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { broadcastBubbleState } from '../utils/bubbleHelpers.js';
@@ -8,6 +7,7 @@ import { onPlayerLeaveZoneLock } from '../handlers/zoneLockHandler.js';
 import { trackLeave } from '../audioZones/runtime.js';
 import { requestDndPublishSync } from './dndPublishEnforcer.js';
 import { isWorldAuth } from './onAuth.js';
+import { releasePlayerCount } from './playerCount.js';
 
 interface RoomMetadata {
   tenant?: string;
@@ -22,7 +22,7 @@ interface RoomMetadata {
 // - replace any existing pending leave timer for the same sid
 // - on commit: broadcast `player_left` on the player's mapId (or globally)
 // - dissolve bubble groups losing members, drop groups < 2 members
-export function performOnLeave(room: WorldRoom, client: Client, _code?: number): void {
+export function performOnLeave(room: WorldRoom, client: Client, code?: number): void {
   // Persist position + mapName before removing player (fire-and-forget)
   // Important: trigger synchronously (before the graceful timer) so the
   // position is persisted even if the process crashes during the grace window.
@@ -72,7 +72,14 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
   const entry = player && !player.isNpc ? room.worldAccess?.entryFor(sessionId) : undefined;
   const tenantSlug = entry?.tenantSlug;
   const userId = entry?.userId;
-  logger.info('[WorldRoom] Player leave queued (grace):', sessionId);
+  logger.info(
+    '[WorldRoom] Player leave queued (grace):',
+    sessionId,
+    'code:',
+    code ?? 'none',
+    'kind:',
+    describeLeaveCode(code),
+  );
 
   const timer = setTimeout(() => {
     // Cleanup state + auxiliary maps
@@ -82,11 +89,9 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
     room.lastSeen.delete(sessionId);
     room.pendingLeaves.delete(sessionId);
     room.playerTenantKey.delete(sessionId);
-    try {
-      colyseusPlayers.dec();
-    } catch (e) {
-      logger.debug('[WorldRoom] Failed to decrement colyseusPlayers metric', e);
-    }
+    // No-op when the session was never counted (a join refused before
+    // completePendingJoin) or an eviction already released it (4007, 4011).
+    releasePlayerCount(room, sessionId);
     // Zone lock cleanup
     onPlayerLeaveZoneLock(room, room.zoneLockState, sessionId);
     // H4: drop audio-zone membership and notify former islandmates.
@@ -117,4 +122,21 @@ export function performOnLeave(room: WorldRoom, client: Client, _code?: number):
   }, room.leaveGraceMs);
 
   room.pendingLeaves.set(sessionId, timer);
+}
+
+export function describeLeaveCode(code?: number): string {
+  // 1006: socket ended without a Close frame (network loss or ws ping timeout;
+  // Colyseus defaults: 3 s interval, 2 retries).
+  const kinds: Record<number, string> = {
+    1000: 'normal_closure',
+    1001: 'going_away',
+    1005: 'no_status_received',
+    1006: 'abnormal_closure',
+    4000: 'consented',
+    4001: 'server_shutdown',
+    4002: 'with_error',
+    4003: 'failed_to_reconnect',
+    4010: 'may_try_reconnect',
+  };
+  return code === undefined ? 'unknown' : (kinds[code] ?? 'other');
 }

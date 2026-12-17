@@ -2,7 +2,7 @@
  * Run against an assigned teststack using the standard slot environment.
  * Microphones and cameras are synthesized in the browser (tone and canvas), so
  * the spec needs no capture device, local or remote.
- * PW_WS_ENDPOINT connects the chromium project to a remote browser server.
+ * PW_WS_ENDPOINT connects the Playwright projects to a remote browser server.
  */
 import type { TestInfo } from '@playwright/test';
 

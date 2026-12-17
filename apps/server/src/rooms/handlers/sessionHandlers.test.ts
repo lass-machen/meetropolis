@@ -19,7 +19,9 @@ vi.mock('../utils/broadcastHelpers.js', () => ({
   broadcastToMap: vi.fn(),
 }));
 
-import { takeOverExistingSessions } from './sessionHandlers.js';
+import { evictSupersededJoin, takeOverExistingSessions } from './sessionHandlers.js';
+import { rememberJoinAttempt } from '../lifecycle/joinAttempt.js';
+import { countPlayerJoin, releasePlayerCount } from '../lifecycle/playerCount.js';
 import { colyseusPlayers } from '../../metrics.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import type { WorldRoom } from '../WorldRoom.js';
@@ -33,11 +35,7 @@ interface StatePlayer {
 function makeRoom(players: Array<{ sid: string; identity: string; mapId?: string; client?: Client }>): WorldRoom {
   const map = new Map<string, StatePlayer>();
   const clients: Client[] = [];
-  for (const p of players) {
-    map.set(p.sid, { identity: p.identity, mapId: p.mapId });
-    if (p.client) clients.push(p.client);
-  }
-  return {
+  const room = {
     state: { players: map },
     lastSeen: new Map<string, number>(),
     pendingLeaves: new Map(),
@@ -45,6 +43,13 @@ function makeRoom(players: Array<{ sid: string; identity: string; mapId?: string
     clients,
     broadcast: vi.fn(),
   } as unknown as WorldRoom;
+  for (const p of players) {
+    map.set(p.sid, { identity: p.identity, mapId: p.mapId });
+    // Every player in the state completed its join, which counted it once.
+    countPlayerJoin(room, p.sid);
+    if (p.client) clients.push(p.client);
+  }
+  return room;
 }
 
 function makeClient(sessionId: string): Client {
@@ -113,6 +118,54 @@ describe('takeOverExistingSessions', () => {
     takeOverExistingSessions(new Set<WorldRoom>([room]), 'user-1', 'new-sid');
     expect(room.state.players.has('new-sid')).toBe(true);
     expect(newClient.error).not.toHaveBeenCalled();
+    expect(colyseusPlayers.dec).not.toHaveBeenCalled();
+  });
+});
+
+describe('ordered join session eviction', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ['instance-0123456789', 4011, 'join_attempt_superseded'],
+    ['other-instance-012345', 4007, 'session_taken_over'],
+  ])('kicks the predecessor of %s with %s', (newInstance, code, reason) => {
+    const previous = makeClient('previous');
+    const current = makeClient('current');
+    rememberJoinAttempt(previous, { instance: 'instance-0123456789', seq: 1 });
+    rememberJoinAttempt(current, { instance: newInstance, seq: 2 });
+    const room = makeRoom([
+      { sid: 'previous', identity: 'user-1', mapId: 'map-a', client: previous },
+      { sid: 'current', identity: 'user-1', mapId: 'map-a', client: current },
+    ]);
+
+    takeOverExistingSessions(new Set([room]), 'user-1', 'current', current);
+
+    expect(previous.error).toHaveBeenCalledExactlyOnceWith(code, reason);
+    expect(previous.leave).toHaveBeenCalledExactlyOnceWith(1000);
+    expect(current.error).not.toHaveBeenCalled();
+    expect(room.state.players.has('previous')).toBe(false);
+    expect(room.state.players.has('current')).toBe(true);
+    expect(colyseusPlayers.dec).toHaveBeenCalledTimes(1);
+    // The kicked client's own leave commit releases again: still one decrement.
+    releasePlayerCount(room, 'previous');
+    expect(colyseusPlayers.dec).toHaveBeenCalledTimes(1);
+  });
+
+  it('evicts a superseded join without a player without broadcasting or decrementing players', () => {
+    const joining = makeClient('joining');
+    const room = makeRoom([]);
+    room.clients.push(joining);
+    room.lastSeen.set(joining.sessionId, 123);
+    room.playerTenantKey.set(joining.sessionId, 'tenant');
+
+    evictSupersededJoin(room, joining, 'user-1');
+
+    expect(joining.error).toHaveBeenCalledExactlyOnceWith(4011, 'join_attempt_superseded');
+    expect(joining.leave).toHaveBeenCalledExactlyOnceWith(1000);
+    expect(room.lastSeen.has(joining.sessionId)).toBe(false);
+    expect(room.playerTenantKey.has(joining.sessionId)).toBe(false);
+    expect(room.broadcast).not.toHaveBeenCalled();
+    expect(broadcastToMap).not.toHaveBeenCalled();
     expect(colyseusPlayers.dec).not.toHaveBeenCalled();
   });
 });

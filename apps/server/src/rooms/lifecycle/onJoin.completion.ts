@@ -1,10 +1,10 @@
 import type { Client } from '@colyseus/core';
 import { logger } from '../../logger.js';
-import { colyseusPlayers } from '../../metrics.js';
 import { createPrismaClient } from '../../db.js';
 import type { WorldRoom, RoomOptions, Player as PlayerCtor } from '../WorldRoom.js';
 import { syncPresenceDnd } from './syncPresenceDnd.js';
 import { admitPlayer } from './worldAccess.js';
+import { countPlayerJoin } from './playerCount.js';
 import { resetMoveBaseline } from '../handlers/moveBaseline.js';
 import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { sanitizePosition, sanitizePositionForMap, getMapCenter, type MapMeta } from '../utils/mapBoundsHelpers.js';
@@ -403,6 +403,9 @@ export async function completePendingJoin(
   player.dnd = options?.dnd === true;
 
   if (!(await admitPlayer(room, client, player))) return;
+  // Counted together with the admission to the room state, so every removal
+  // path can release exactly the sessions that were counted (playerCount.ts).
+  countPlayerJoin(room, client.sessionId);
   // Never block the join on the durable write: the live presence decides while it exists.
   void syncPresenceDnd(room, client.sessionId, 'join');
   resetMoveBaseline(player);
@@ -422,11 +425,6 @@ export async function completePendingJoin(
   // resolve everyone to `open` on first join.
   await warmZoneCatalog(room, player.mapId, room.prismaForPresence ?? createPrismaClient());
   trackMove(room, client.sessionId);
-  try {
-    colyseusPlayers.inc();
-  } catch (e) {
-    logger.debug('[WorldRoom] Failed to increment colyseusPlayers metric', e);
-  }
   logger.info(
     '[WorldRoom] Player joined:',
     client.sessionId,
