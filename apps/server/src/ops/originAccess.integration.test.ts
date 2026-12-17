@@ -23,6 +23,7 @@ import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ensureServerStartRows } from '../../test/fixtures/serverStartFixture.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(HERE, '..', '..');
@@ -76,6 +77,7 @@ describe('origin access', { timeout: 180_000 }, () => {
   beforeAll(async () => {
     // All listeners of this file get a port of their own: they run at the
     // same time, so the ports are reserved together and read back.
+    await ensureServerStartRows();
     const ports = await reserveLoopbackPorts(4);
     withoutAllowlistPort = ports[2];
     development = await startServer({
