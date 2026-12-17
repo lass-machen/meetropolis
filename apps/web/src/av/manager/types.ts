@@ -74,6 +74,7 @@ export interface SubscriptionManagerInterface {
  */
 export interface DoNotDisturbInterface {
   enabled: boolean;
+  cancelPendingRestore?(kind?: 'microphone' | 'camera'): void;
   setEnabled(enabled: boolean): Promise<void>;
   dispose(): void;
 }

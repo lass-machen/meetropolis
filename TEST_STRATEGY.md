@@ -188,6 +188,16 @@ npm run test:db -w @meetropolis/server
 
 Never point `DATABASE_URL` at a database whose data you want to keep.
 
+#### SFU tests against a teststack slot
+
+Tests that use `src/testUtils/sfuHarness.ts` also need `LIVEKIT_URL`,
+`LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, for example from a teststack slot.
+The slot server keeps running on the same SFU and treats every `<slug>:world`
+room as its own. It cannot bind the participants of a test process to a login,
+so its LiveKit webhook and access reconciler revoke or remove them. A test that
+needs its participants to keep their permissions must use a private room
+namespace, as `dndPublishEnforcement.integration.test.ts` does.
+
 ---
 
 ## 4. Mocking Strategies

@@ -15,12 +15,13 @@ export function GameCanvas({ containerRef, positionReady, avDnd }: GameCanvasPro
 
   return (
     <div
-      ref={containerRef}
       style={{ width: '100%', height: '100%', position: 'relative' }}
       onContextMenu={(e) => {
         e.preventDefault();
       }}
     >
+      {/* Keep React children outside this container: Phaser initialization clears its DOM children. */}
+      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       {avDnd && (
         <div
           role="presentation"

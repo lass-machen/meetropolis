@@ -17,6 +17,11 @@ vi.mock('../utils/bubbleHelpers.js', () => ({ broadcastBubbleState: vi.fn() }));
 vi.mock('../handlers/zoneLockHandler.js', () => ({ onPlayerLeaveZoneLock: vi.fn() }));
 vi.mock('../audioZones/runtime.js', () => ({ trackLeave: vi.fn() }));
 
+const requestDndPublishSyncMock = vi.fn();
+vi.mock('./dndPublishEnforcer.js', () => ({
+  requestDndPublishSync: (...args: unknown[]) => requestDndPublishSyncMock(...args),
+}));
+
 import { describeLeaveCode, performOnLeave } from './onLeave.js';
 import { countPlayerJoin, releasePlayerCount } from './playerCount.js';
 import { logger } from '../../logger.js';
@@ -94,6 +99,23 @@ describe('performOnLeave: presence scoped by the verified auth tenant (Finding 5
       expect.objectContaining({ where: expect.objectContaining({ slug: 'default' }) }),
     );
   });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+it('syncs the captured tenant and user only after the graceful deletion', async () => {
+  vi.useFakeTimers();
+  requestDndPublishSyncMock.mockClear();
+  const room = makeRoom();
+  let entry: { tenantSlug: string; userId: string } | undefined = { tenantSlug: 'acme', userId: 'user-a' };
+  room.worldAccess = { entryFor: () => entry } as unknown as WorldRoom['worldAccess'];
+  performOnLeave(room, { sessionId: 'sid-1' } as Client);
+  entry = undefined;
+  expect(requestDndPublishSyncMock).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(room.leaveGraceMs);
+  expect(room.state.players.has('sid-1')).toBe(false);
+  expect(requestDndPublishSyncMock).toHaveBeenCalledWith('acme', 'user-a');
 });
 
 describe('performOnLeave: player gauge', () => {

@@ -38,6 +38,7 @@ import { resolveMetricsBind, startMetricsServer, type MetricsServer } from './op
 import { createToolsRoute, parseToolsApiOrigins, toolsBaseCsp } from './ops/toolsRoute.js';
 import { resolvePublicPort } from './ops/startupConfigFindings.js';
 import { installOriginGuard } from './ops/originGuard.js';
+import { internalPathGuard } from './ops/internalPathGuard.js';
 import { createWsUpgradeLimiter, resolveWsUpgradeLimit, type WsUpgradeLimitSettings } from './ops/wsUpgradeLimit.js';
 import {
   ALLOWED_MAX_AGE,
@@ -56,6 +57,7 @@ import { isRestorePending } from './services/tenantDeletionRestoreMarker.js';
 import { checkDeletionJournalConfig } from './services/deletionJournalConfig.js';
 import { tenantMiddleware } from './tenancy.js';
 import { requestLogger } from './api/requestLogger.js';
+import { registerLivekitDndWebhook } from './api/routes/livekitDndWebhook.js';
 import { registerNpcMediaStatic } from './api/routes/npcMedia.js';
 import { errorHandler } from './api/errorHandler.js';
 import { dynamicApiCacheControl } from './api/middleware/dynamicCacheControl.js';
@@ -131,6 +133,10 @@ try {
 }
 
 app.use(helmet({ contentSecurityPolicy: false }));
+// Serve /internal under exactly one spelling: every other spelling (letter
+// case, encoding, slashes) gets 404 before any route, including the
+// enterprise ones. See ops/internalPathGuard.ts.
+app.use(internalPathGuard());
 // Force revalidation on dynamic public/billing/admin API responses (see
 // dynamicCacheControl.ts). Registered before the route table (registerApi
 // below) so the header lands on every matching response by default; a
@@ -186,6 +192,9 @@ app.use((req: express.Request, res: express.Response, next: express.NextFunction
 // Outdated desktop apps get 426 once MEMBER_ASSETS_ENFORCE is on; runs after
 // the CORS headers so the desktop webview can read the answer.
 app.use(createClientCompatibilityMiddleware({ policy: originPolicy }));
+
+// LiveKit authenticates these internal requests using its signed raw body.
+registerLivekitDndWebhook(app);
 
 app.use(cookieParser());
 

@@ -22,6 +22,7 @@ export class PublishingManager implements Disposable {
       AVLogger.debug('manager.mic.blocked_by_dnd');
       return;
     }
+    this.deps.dnd.cancelPendingRestore?.('microphone');
     await this.deps.trackManager.setMicrophoneEnabled(enabled);
   }
 
@@ -31,6 +32,7 @@ export class PublishingManager implements Disposable {
       AVLogger.debug('manager.cam.blocked_by_dnd');
       return;
     }
+    this.deps.dnd.cancelPendingRestore?.('camera');
     await this.deps.trackManager.setCameraEnabled(enabled);
   }
 

@@ -5,6 +5,7 @@ import { broadcastToMap } from '../utils/broadcastHelpers.js';
 import { broadcastBubbleState } from '../utils/bubbleHelpers.js';
 import { onPlayerLeaveZoneLock } from '../handlers/zoneLockHandler.js';
 import { trackLeave } from '../audioZones/runtime.js';
+import { requestDndPublishSync } from './dndPublishEnforcer.js';
 import { isWorldAuth } from './onAuth.js';
 import { releasePlayerCount } from './playerCount.js';
 
@@ -68,6 +69,9 @@ export function performOnLeave(room: WorldRoom, client: Client, code?: number): 
 
   const sessionId = client.sessionId;
   const mapIdForLeave = player?.mapId;
+  const entry = player && !player.isNpc ? room.worldAccess?.entryFor(sessionId) : undefined;
+  const tenantSlug = entry?.tenantSlug;
+  const userId = entry?.userId;
   logger.info(
     '[WorldRoom] Player leave queued (grace):',
     sessionId,
@@ -80,6 +84,8 @@ export function performOnLeave(room: WorldRoom, client: Client, code?: number): 
   const timer = setTimeout(() => {
     // Cleanup state + auxiliary maps
     room.state.players.delete(sessionId);
+    if (tenantSlug && userId && !requestDndPublishSync(tenantSlug, userId))
+      logger.warn({ event: 'av.dnd_publish_request_rejected', source: 'leave', tenantSlug, userId });
     room.lastSeen.delete(sessionId);
     room.pendingLeaves.delete(sessionId);
     room.playerTenantKey.delete(sessionId);

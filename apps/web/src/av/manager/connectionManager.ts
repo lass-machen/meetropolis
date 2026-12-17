@@ -180,6 +180,7 @@ export class ConnectionManager implements Disposable {
   }
 
   async leave(): Promise<void> {
+    this.deps.dnd.cancelPendingRestore?.();
     // Held for the whole leave: a dispose or a state transition may clear the
     // state machine's room while the tracks are still being unpublished, and
     // the disconnect must still reach this room.

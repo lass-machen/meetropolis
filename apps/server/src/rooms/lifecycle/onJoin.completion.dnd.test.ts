@@ -22,7 +22,12 @@ vi.mock('../../metrics.js', () => ({
 // Arg-aware stubs so the same mock serves the guest-expiry short-circuit AND
 // resolveInitialMap's tenant-scoped lookups.
 type FindArgs = { where?: { id?: string; name?: string; slug?: string } };
+const dndWrites = vi.hoisted(() => ({
+  upsert: vi.fn().mockResolvedValue({}),
+  deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+}));
 const fakePrisma = {
+  sessionAvDoNotDisturb: dndWrites,
   session: {
     findMany: vi.fn((args: { where?: { id?: { in?: string[] }; userId?: string } }) =>
       Promise.resolve([
@@ -63,6 +68,11 @@ const fakePrisma = {
 };
 vi.mock('../../db.js', () => ({
   createPrismaClient: () => fakePrisma,
+}));
+
+const requestDndPublishSyncForMock = vi.fn();
+vi.mock('./dndPublishEnforcer.js', () => ({
+  requestDndPublishSyncFor: (...args: unknown[]) => requestDndPublishSyncForMock(...args),
 }));
 
 const broadcastToMapMock = vi.fn();
@@ -158,6 +168,7 @@ function baseOptions(extra: Partial<RoomOptions>): RoomOptions {
 
 beforeEach(() => {
   broadcastToMapMock.mockClear();
+  requestDndPublishSyncForMock.mockReset();
   fakePrisma.tenant.findUnique.mockClear();
   fakePrisma.map.findFirst.mockClear();
 });
@@ -270,4 +281,47 @@ describe('completePendingJoin: cross-tenant mapId rejection', () => {
       expect.objectContaining({ where: expect.objectContaining({ id: 'map-b', tenantId: 'tenant-a' }) }),
     );
   });
+});
+
+it.each([true, false])('syncs publish permissions on every admitted join with dnd=%s', async (dnd) => {
+  const { room, players } = makeRoom();
+  const client = { sessionId: 'sync-sid', send: vi.fn(), view: fakeView() } as unknown as Client;
+  registerJoin(room, client.sessionId, 'user-1');
+  requestDndPublishSyncForMock.mockImplementation((actualRoom: WorldRoom, sid: string) => {
+    expect(actualRoom.worldAccess.entryFor(sid)).toMatchObject({ tenantSlug: 'tenant-1', userId: 'user-1' });
+    expect(players.get(sid)?.dnd).toBe(dnd);
+  });
+  await completePendingJoin(room, client, baseOptions({ dnd }), 'user-1', fakePlayerClass);
+  expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, client.sessionId);
+});
+
+it('persists the admitted join DND for its verified login and tenant', async () => {
+  const { room } = makeRoom();
+  const client = { sessionId: 'durable' } as Client;
+  client.send = vi.fn();
+  client.view = fakeView() as Client['view'];
+  registerJoin(room, client.sessionId, 'user-1');
+  await completePendingJoin(room, client, baseOptions({ dnd: true }), 'user-1', fakePlayerClass);
+  await vi.waitFor(() =>
+    expect(dndWrites.upsert).toHaveBeenCalledWith({
+      where: { sessionId_tenantId: { sessionId: 'db-session', tenantId: 'tenant-1' } },
+      create: { sessionId: 'db-session', tenantId: 'tenant-1' },
+      update: {},
+    }),
+  );
+});
+
+it('completes the join while the durable DND write is still pending', async () => {
+  const { room } = makeRoom();
+  const client = { sessionId: 'slow-write' } as Client;
+  client.send = vi.fn();
+  client.view = fakeView() as Client['view'];
+  registerJoin(room, client.sessionId, 'user-1');
+  dndWrites.upsert.mockReturnValueOnce(new Promise(() => {}));
+  const joined = completePendingJoin(room, client, baseOptions({ dnd: true }), 'user-1', fakePlayerClass).then(
+    () => 'joined' as const,
+  );
+  const timeout = new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 500));
+  expect(await Promise.race([joined, timeout])).toBe('joined');
+  expect(requestDndPublishSyncForMock).toHaveBeenCalledWith(room, 'slow-write');
 });

@@ -13,6 +13,7 @@ vi.mock('../../logger.js', () => ({ logger: log }));
 vi.mock('../../metrics.js', () => ({ colyseusPlayers: { inc: vi.fn(), dec: vi.fn() } }));
 
 const fakePrisma = {
+  sessionAvDoNotDisturb: { upsert: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
   tenant: { findUnique: vi.fn(() => Promise.resolve({ defaultMapName: 'office' })) },
   map: {
     findFirst: vi.fn(() => Promise.resolve({ id: 'map-1', name: 'office' })),

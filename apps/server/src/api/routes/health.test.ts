@@ -78,6 +78,7 @@ function fakePrisma(): PrismaClient {
 function setWorldPresence(opts: {
   userId: string;
   authSessionId?: string;
+  dnd?: boolean;
   tenantId: string;
   tenantSlug: string;
 }): void {
@@ -93,7 +94,7 @@ function setWorldPresence(opts: {
     accessExpiresAt: null,
   };
   const byId = new Map([[sessionId, entry]]);
-  const players = new Map([[sessionId, { identity: opts.userId, isNpc: false }]]);
+  const players = new Map([[sessionId, { identity: opts.userId, isNpc: false, dnd: opts.dnd ?? false }]]);
   (globalThis as { activeWorldRooms?: Set<unknown> }).activeWorldRooms = new Set([
     {
       clients: [{ sessionId }],
@@ -496,4 +497,51 @@ describe('handleReadyz: livekitAdmin visibility', () => {
     );
     expect(res.status).toHaveBeenCalledWith(503);
   });
+});
+
+it.each([true, false])(
+  'denies DND publishing and preserves requested canPublish=%s after DND ends',
+  async (canPublish) => {
+    getTenantFromReqMock.mockReturnValue({ id: 't1', slug: 'acme' });
+    createLivekitTokenMock.mockResolvedValue('jwt-token');
+    const presence = { userId: 'user-real', tenantId: 't1', tenantSlug: 'acme' };
+    setWorldPresence({ ...presence, dnd: true });
+    await handleLivekitToken(
+      fakePrisma(),
+      fakeReq({
+        roomName: 'world',
+        identity: 'user-real',
+        canPublish: true,
+        zonePrivacyVersion: MIN_ZONE_PRIVACY_CLIENT_VERSION,
+      }),
+      fakeRes(),
+    );
+    expect(createLivekitTokenMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ canPublish: false, canPublishData: true }),
+    );
+    setWorldPresence({ ...presence, dnd: false });
+    await handleLivekitToken(
+      fakePrisma(),
+      fakeReq({
+        roomName: 'world',
+        identity: 'user-real',
+        canPublish,
+        zonePrivacyVersion: MIN_ZONE_PRIVACY_CLIENT_VERSION,
+      }),
+      fakeRes(),
+    );
+    expect(createLivekitTokenMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ canPublish, canPublishData: true }),
+    );
+  },
+);
+
+it('pins the pre-H4 publish ceiling in participant metadata', async () => {
+  const prisma = fakePrisma();
+  getTenantFromReqMock.mockReturnValue({ id: 'tenant-1', slug: 'acme' });
+  validateTenantSessionFreshMock.mockResolvedValue(allowedSession('user-real', 'tenant-1'));
+  setWorldPresence({ userId: 'user-real', tenantId: 'tenant-1', tenantSlug: 'acme' });
+  await handleLivekitToken(prisma, fakeReq({ roomName: 'world', identity: 'user-real', canPublish: true }), fakeRes());
+  const call = createLivekitTokenMock.mock.calls[0]?.[0] as { metadata: string };
+  expect(JSON.parse(call.metadata)).toMatchObject({ canPublish: false });
 });
