@@ -27,6 +27,7 @@ type Session = {
 type SessionFixtures = { roomUsers: RoomUsersFactory; stack: TestStackEnv };
 
 test.describe.configure({ mode: 'default', timeout: 150_000 });
+// Measures real product time limits, so it runs in its own single-worker gate pass.
 
 async function expectPublishing(session: Session, kind: MediaKind, timeout = 10_000) {
   const startedAt = Date.now();
@@ -196,24 +197,29 @@ async function runObservedSession(
 }
 
 for (const kind of ['audio', 'video'] as const) {
-  test(`DND server revokes ${kind} publication and restores it after exit`, async ({ roomUsers, stack }, testInfo) => {
-    await runObservedSession({ roomUsers, stack }, testInfo, kind, async (session) => {
-      await publishInitially(session, kind, testInfo);
-      await enterDnd(session, kind, testInfo);
-      await proveServerDenial(session, kind, testInfo);
-      await exitDnd(session, kind, testInfo);
-    });
-  });
+  test(
+    `DND server revokes ${kind} publication and restores it after exit`,
+    { tag: '@timing' },
+    async ({ roomUsers, stack }, testInfo) => {
+      await runObservedSession({ roomUsers, stack }, testInfo, kind, async (session) => {
+        await publishInitially(session, kind, testInfo);
+        await enterDnd(session, kind, testInfo);
+        await proveServerDenial(session, kind, testInfo);
+        await exitDnd(session, kind, testInfo);
+      });
+    },
+  );
 }
 
-test('DND server denies audio publication after reload in DND and permits it after exit', async ({
-  roomUsers,
-  stack,
-}, testInfo) => {
-  await runObservedSession({ roomUsers, stack }, testInfo, 'audio-reload', async (session) => {
-    await publishInitially(session, 'audio', testInfo);
-    await rejoinInDnd(session, testInfo);
-    await proveServerDenial(session, 'audio', testInfo);
-    await exitAfterReload(session, testInfo);
-  });
-});
+test(
+  'DND server denies audio publication after reload in DND and permits it after exit',
+  { tag: '@timing' },
+  async ({ roomUsers, stack }, testInfo) => {
+    await runObservedSession({ roomUsers, stack }, testInfo, 'audio-reload', async (session) => {
+      await publishInitially(session, 'audio', testInfo);
+      await rejoinInDnd(session, testInfo);
+      await proveServerDenial(session, 'audio', testInfo);
+      await exitAfterReload(session, testInfo);
+    });
+  },
+);
