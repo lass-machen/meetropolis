@@ -41,7 +41,7 @@ function buildAttachAudioTrack(
   audioElements: Map<string, AudioEntry>,
   avRef: React.MutableRefObject<AVManager | null>,
 ) {
-  return (track: AttachableTrack, participantId: string) => {
+  return (track: AttachableTrack, participantId: string, participantIdentity: string) => {
     try {
       // Reuse this track's own element when it already exists: re-subscribing
       // the same track must not create a duplicate element.
@@ -72,6 +72,7 @@ function buildAttachAudioTrack(
         // Publishing participant's sid for tooling that maps a rendered track
         // back to its sender; no visible effect.
         audio.dataset.participantSid = participantId;
+        audio.dataset.participantIdentity = participantIdentity;
       } catch {}
       document.body.appendChild(audio);
       try {
@@ -112,7 +113,7 @@ function buildDetachAudioTrack(audioElements: Map<string, AudioEntry>) {
 function attachInitialAudioTracks(
   room: Room,
   audioElements: Map<string, AudioEntry>,
-  attachAudioTrack: (track: AttachableTrack, participantId: string) => void,
+  attachAudioTrack: (track: AttachableTrack, participantId: string, participantIdentity: string) => void,
 ): void {
   // `remoteParticipants` is the only participant map livekit-client 2.x has;
   // the 1.x `room.participants` fallback that used to sit here was dead code
@@ -126,7 +127,7 @@ function attachInitialAudioTracks(
       const audioTracks = pubs
         .filter((pub) => readPubKind(pub) === 'audio' && !!pub.track)
         .map((pub) => pub.track as AttachableTrack);
-      audioTracks.forEach((track) => attachAudioTrack(track, participant.sid));
+      audioTracks.forEach((track) => attachAudioTrack(track, participant.sid, participant.identity));
     } catch {}
   });
   // Fallback: if no audio elements were created initially, create at least one stub.
@@ -177,7 +178,7 @@ function setupGlobalAudioTracksEffect(avRef: React.MutableRefObject<AVManager | 
     const track = args[0] as (RemoteTrack & TrackLike) | undefined;
     const participant = args[2] as RemoteParticipant | undefined;
     if (String(track?.kind) === 'audio' && participant && participant.sid !== room?.localParticipant?.sid) {
-      if (track) attachAudioTrack(track, participant.sid);
+      if (track) attachAudioTrack(track, participant.sid, participant.identity);
       // Signal that the audio topology has changed.
       try {
         emitAudioTracksChanged();

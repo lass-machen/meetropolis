@@ -84,6 +84,28 @@ function findLiveCameraPublication(room: Room): LocalVideoTrack | null {
   }
 }
 
+function stopCameraTrack(track: LocalTrack): void {
+  try {
+    track.stop();
+  } catch (error) {
+    AVLogger.warn('track.cam.stop_failed', { error: String(error) });
+  }
+}
+
+async function discardLateCameraTrack(room: Room, track: LocalVideoTrack): Promise<void> {
+  // Silence first, but never let a failing flag flip skip the unpublish and stop below.
+  try {
+    track.mediaStreamTrack.enabled = false;
+  } catch {}
+  try {
+    await room.localParticipant.unpublishTrack(track);
+  } catch (error) {
+    AVLogger.warn('track.cam.unpublish_error', { error: String(error) });
+  }
+  stopCameraTrack(track);
+  AVLogger.warn('track.cam.late_publish_discarded');
+}
+
 export async function publishCamera({
   room,
   state,
@@ -132,12 +154,19 @@ export async function publishCamera({
       throw new Error('No video track created');
     }
 
-    await room.localParticipant.publishTrack(videoTrack);
+    try {
+      await room.localParticipant.publishTrack(videoTrack);
+    } catch (error) {
+      for (const track of tracks) stopCameraTrack(track);
+      throw error;
+    }
     return videoTrack;
   };
 
   try {
-    const videoTrack = await withPublishTimeout(createAndPublish(), publishTimeoutMs);
+    const videoTrack = await withPublishTimeout(createAndPublish(), publishTimeoutMs, (t) =>
+      discardLateCameraTrack(room, t),
+    );
 
     state.track = videoTrack;
     state.published = true;

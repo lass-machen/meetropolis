@@ -13,7 +13,7 @@ export type ApplyCameraDesiredArgs = {
   checkAllTracksUnpublished: () => void;
   watchTrackEnded: (track: LocalAudioTrack | LocalVideoTrack, onEnded: () => void) => void;
   setCamPublishing: (value: boolean) => void;
-  setCameraEnabled: (enabled: boolean) => Promise<void>;
+  scheduleCameraRecovery: () => void;
 };
 
 export async function applyCameraDesired(args: ApplyCameraDesiredArgs): Promise<void> {
@@ -71,11 +71,7 @@ export async function applyCameraDesired(args: ApplyCameraDesiredArgs): Promise<
           AVLogger.warn('track.cam.ended_by_browser');
           state.published = false;
           state.track = null;
-          if (state.desired) {
-            setTimeout(() => {
-              void args.setCameraEnabled(true).catch(() => {});
-            }, 200);
-          }
+          args.scheduleCameraRecovery();
         },
       });
     } finally {

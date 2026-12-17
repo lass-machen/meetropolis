@@ -27,6 +27,7 @@ import {
 } from './trackRecovery';
 import {
   cancelMicHardwareRelease as cancelMicHardwareReleaseHelper,
+  cancelMicRepublish as cancelMicRepublishHelper,
   resetMicEndedBreaker as resetMicEndedBreakerHelper,
   scheduleMicHardwareRelease as scheduleMicHardwareReleaseHelper,
   type MicReleaseTimerSlot,
@@ -68,10 +69,12 @@ export class TrackManager implements Disposable {
   // mic) instead of flickering off, precisely and without a time heuristic.
   private _micPublishing = false;
   private _camPublishing = false;
+  private _camRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Serialize track operations to avoid state loss on rapid toggles / slow networks
   private _micOp: Promise<void> = Promise.resolve();
   private _camOp: Promise<void> = Promise.resolve();
+  private _micIntentGeneration = 0;
 
   constructor(private readonly deps: TrackManagerDeps) {}
 
@@ -118,6 +121,7 @@ export class TrackManager implements Disposable {
   async setMicrophoneEnabled(enabled: boolean): Promise<void> {
     if (this._disposed) return;
 
+    const generation = ++this._micIntentGeneration;
     const state = this._state.microphone;
     state.desired = enabled;
     // A deliberate enable gives the ended-recovery breaker a fresh start (the
@@ -131,7 +135,15 @@ export class TrackManager implements Disposable {
     }
     return this.enqueueMic(async () => {
       if (this._disposed) return;
-      await this.applyMicrophoneDesired();
+      try {
+        await this.applyMicrophoneDesired();
+      } catch (error) {
+        if (enabled && generation === this._micIntentGeneration) {
+          state.desired = false;
+          state.pending = false;
+        }
+        throw error;
+      }
     });
   }
 
@@ -145,7 +157,8 @@ export class TrackManager implements Disposable {
   notifyDeviceChange(): void {
     if (this._disposed) return;
     const state = this._state.microphone;
-    if (!state.desired) return;
+    // Like the ended-track recovery: a device change never reopens the mic under DND.
+    if (!state.desired || this.deps.isDND()) return;
 
     const now = Date.now();
     if (now - this._lastDeviceNudgeAt < MIC_DEVICE_NUDGE_MIN_MS) return;
@@ -157,7 +170,8 @@ export class TrackManager implements Disposable {
     this._lastDeviceNudgeAt = now;
     AVLogger.info('track.mic.device_change_nudge');
     void this.enqueueMic(async () => {
-      if (this._disposed || !this._state.microphone.desired || this._state.microphone.published) return;
+      if (this._disposed || !this._state.microphone.desired || this._state.microphone.published || this.deps.isDND())
+        return;
       await this.dropPreferredMicIfGone();
       await this.applyMicrophoneDesired();
     }).catch(() => {});
@@ -254,11 +268,33 @@ export class TrackManager implements Disposable {
 
     const state = this._state.camera;
     state.desired = enabled;
+    if (!enabled) this.cancelCameraRecovery();
 
     return this.enqueueCam(async () => {
       if (this._disposed) return;
       await this.applyCameraDesired();
     });
+  }
+
+  cancelMicRecovery(): void {
+    cancelMicRepublishHelper(this._micRepublish);
+  }
+
+  cancelCameraRecovery(): void {
+    if (this._camRecoveryTimer !== null) clearTimeout(this._camRecoveryTimer);
+    this._camRecoveryTimer = null;
+  }
+
+  private scheduleCameraRecovery(): void {
+    this.cancelCameraRecovery();
+    if (this._disposed || !this._state.camera.desired || this.deps.isDND()) return;
+    this._camRecoveryTimer = setTimeout(() => {
+      this._camRecoveryTimer = null;
+      if (this._disposed || !this._state.camera.desired || this.deps.isDND()) return;
+      void this.setCameraEnabled(true).catch((error) => {
+        AVLogger.warn('track.cam.recovery_failed', { error: String(error) });
+      });
+    }, 200);
   }
 
   async useCameraDevice(deviceId: string): Promise<void> {
@@ -327,6 +363,7 @@ export class TrackManager implements Disposable {
     this._state.microphone.pending = false;
     this._state.camera.desired = false;
     this._state.camera.pending = false;
+    this.cancelCameraRecovery();
     // No dangling hardware-release timer across leave()/room-switch. Harmless if
     // it fired (it re-checks desired/track), but cancelling keeps teardown clean.
     this.cancelMicHardwareRelease();
@@ -474,7 +511,7 @@ export class TrackManager implements Disposable {
       setCamPublishing: (value) => {
         this._camPublishing = value;
       },
-      setCameraEnabled: (enabled) => this.setCameraEnabled(enabled),
+      scheduleCameraRecovery: () => this.scheduleCameraRecovery(),
     });
   }
 
@@ -519,6 +556,7 @@ export class TrackManager implements Disposable {
       applyMicrophoneDesired: () => this.applyMicrophoneDesired(),
       isDisposed: () => this._disposed,
       isMicDesired: () => this._state.microphone.desired,
+      isDND: () => this.deps.isDND(),
     });
     this._micEndedAttempts = attempts.value;
   }

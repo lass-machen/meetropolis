@@ -214,8 +214,9 @@ describe('VolumeManager.update', () => {
   const zones = [square(0, 0, 200, 'A'), square(300, 0, 200, 'B')];
 
   function makeManager(opts: {
-    remotes: Record<string, { x: number; y: number }>;
+    remotes: Record<string, { x: number; y: number; dnd?: boolean }>;
     bubbleGroups?: Record<string, string>;
+    followTarget?: string;
     dnd?: boolean;
   }) {
     const setParticipantVolume = vi.fn();
@@ -225,7 +226,7 @@ describe('VolumeManager.update', () => {
         getLocal: () => ({ id: 'me', x: 50, y: 50 }),
         getRemotes: () => opts.remotes,
         getZones: () => zones,
-        getFollowTarget: () => null,
+        getFollowTarget: () => opts.followTarget ?? null,
         getBubbleGroups: () => opts.bubbleGroups ?? {},
         getLocalDnd: () => !!opts.dnd,
       },
@@ -255,5 +256,21 @@ describe('VolumeManager.update', () => {
     });
     expect(manager.update()).toEqual({});
     expect(setParticipantVolume).toHaveBeenCalledWith('sameZone', 0);
+  });
+
+  it('mutes a nearby remote with DND even while following them in the same bubble', () => {
+    const { manager, setParticipantVolume } = makeManager({
+      remotes: {
+        dndRemote: { x: 60, y: 50, dnd: true },
+        audibleRemote: { x: 60, y: 50 },
+      },
+      bubbleGroups: { me: 'group', dndRemote: 'group', audibleRemote: 'group' },
+      followTarget: 'dndRemote',
+    });
+
+    manager.update();
+
+    expect(setParticipantVolume).toHaveBeenCalledWith('audibleRemote', 1);
+    expect(setParticipantVolume).toHaveBeenCalledWith('dndRemote', 0);
   });
 });

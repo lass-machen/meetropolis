@@ -21,6 +21,7 @@ describe('TrackManager (signal closed)', () => {
     const ensureConnected = vi.fn(async () => {});
 
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => false,
       onTrackPublished: vi.fn(),
@@ -40,6 +41,7 @@ describe('TrackManager (signal closed)', () => {
     const ensureConnected = vi.fn(async () => {});
 
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => false,
       onTrackPublished: vi.fn(),

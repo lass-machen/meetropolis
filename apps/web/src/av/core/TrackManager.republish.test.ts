@@ -56,6 +56,7 @@ describe('TrackManager.republishMicrophone', () => {
   it('unpublishes the current track and publishes a fresh one when the mic is live, desired, and signal is open', async () => {
     const room = makeRoom();
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),
@@ -79,6 +80,7 @@ describe('TrackManager.republishMicrophone', () => {
   it('is a no-op when the mic was never enabled', async () => {
     const room = makeRoom();
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),
@@ -95,6 +97,7 @@ describe('TrackManager.republishMicrophone', () => {
   it('is a no-op when the mic is not desired (muted via the public API)', async () => {
     const room = makeRoom();
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),
@@ -115,6 +118,7 @@ describe('TrackManager.republishMicrophone', () => {
   it('is a no-op when the mic is desired but not currently enabled (e.g. track dropped by the browser)', async () => {
     const room = makeRoom();
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),
@@ -140,6 +144,7 @@ describe('TrackManager.republishMicrophone', () => {
     const room = makeRoom();
     let signalOpen = true;
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => signalOpen,
       onTrackPublished: vi.fn(),
@@ -159,6 +164,7 @@ describe('TrackManager.republishMicrophone', () => {
 
   it('is a no-op when there is no room', async () => {
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => null,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),

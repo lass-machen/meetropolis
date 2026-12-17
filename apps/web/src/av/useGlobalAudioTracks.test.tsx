@@ -17,6 +17,7 @@ function makeRoom({ withAudio = true }: { withAudio?: boolean } = {}) {
   const pub = track ? { kind: 'audio', track } : null;
   const remoteParticipant = {
     sid: 'remote1',
+    identity: 'sender-user',
     trackPublications: new Map<string, any>(pub ? [['audio', pub]] : []),
   };
   const room: any = {
@@ -31,6 +32,7 @@ function makeSubscribableRoom() {
   const localParticipant = { sid: 'local' };
   const remoteParticipant = {
     sid: 'remote1',
+    identity: 'sender-user',
     trackPublications: new Map<string, any>(),
   };
   const room: any = {
@@ -97,6 +99,24 @@ async function mountHarness(avRef: React.MutableRefObject<any>) {
 }
 
 describe('useGlobalAudioTracks', () => {
+  it.each(['initial', 'subscribed'])('exposes sender identity on %s audio for scoped diagnostics', async (mode) => {
+    const { room, remoteParticipant, seen } = makeSubscribableRoom();
+    const { track } = makeRemoteAudioTrack('mic', 'microphone');
+    if (mode === 'initial') remoteParticipant.trackPublications.set('mic', { track, kind: 'audio' });
+    const mounted = await mountHarness({ current: { room, dndEnabled: false } });
+    try {
+      if (mode === 'subscribed') {
+        await awaitHandlers(seen);
+        act(() => {
+          seen[0]?.(track, {}, remoteParticipant);
+        });
+      }
+      expect(remoteAudios('remote1')[0]?.dataset.participantIdentity).toBe('sender-user');
+    } finally {
+      mounted.cleanup();
+    }
+  });
+
   it('creates audio tags muted under DND (muted & volume=0)', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

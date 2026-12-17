@@ -20,6 +20,7 @@ export type HandleMicEndedByBrowserArgs = {
   applyMicrophoneDesired: () => Promise<void>;
   isDisposed: () => boolean;
   isMicDesired: () => boolean;
+  isDND: () => boolean;
 };
 
 /**
@@ -34,7 +35,7 @@ export function handleMicEndedByBrowser(args: HandleMicEndedByBrowserArgs): void
   state.published = false;
   state.track = null;
 
-  if (args.disposed || !state.desired) {
+  if (args.disposed || !state.desired || args.isDND()) {
     AVLogger.warn('track.mic.ended_by_browser', { recover: false });
     return;
   }
@@ -68,12 +69,13 @@ export function handleMicEndedByBrowser(args: HandleMicEndedByBrowserArgs): void
   args.republish.timer = setTimeout(() => {
     args.republish.timer = null;
     void (async () => {
-      if (args.isDisposed() || !args.isMicDesired()) return;
+      if (args.isDisposed() || !args.isMicDesired() || args.isDND()) return;
       // Drop a preferred device that no longer exists so the republish uses
       // the current system default instead of retrying a gone device.
       await args.dropPreferredMicIfGone();
       await args.enqueueMic(async () => {
-        if (args.isDisposed()) return;
+        // Device lookup and the mic queue are async: DND may have started meanwhile.
+        if (args.isDisposed() || args.isDND()) return;
         await args.applyMicrophoneDesired();
       });
     })().catch(() => {});

@@ -126,6 +126,7 @@ export class AVManager implements Disposable {
 
     // Initialize track manager
     this.trackManager = new TrackManager({
+      isDND: () => this.dnd.enabled,
       getRoom: () => this.stateMachine.room,
       isSignalOpen: () => this.isSignalOpen(),
       onTrackPublished: () => this.handleTrackPublished(),
@@ -197,8 +198,16 @@ export class AVManager implements Disposable {
       },
     });
 
+    // Cancel recovery synchronously, before asynchronous DND track teardown.
+    this.dnd.subscribe((enabled) => {
+      if (!enabled) return;
+      this.trackManager.cancelCameraRecovery();
+      this.trackManager.cancelMicRecovery();
+    });
+
     // Initialize screenshare
     this.screenshare = new Screenshare({
+      isDND: () => this.dnd.enabled,
       getRoom: () => this.stateMachine.room,
       isSignalOpen: () => this.isSignalOpen(),
       ensureConnected: () => this.connectionManager.ensureConnected(),

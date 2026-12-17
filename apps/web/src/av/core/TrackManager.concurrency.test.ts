@@ -70,6 +70,7 @@ describe('TrackManager (concurrency)', () => {
     });
 
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),
@@ -112,6 +113,7 @@ describe('TrackManager (concurrency)', () => {
     });
 
     const tm = new TrackManager({
+      isDND: () => false,
       getRoom: () => room,
       isSignalOpen: () => true,
       onTrackPublished: vi.fn(),

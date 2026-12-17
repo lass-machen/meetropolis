@@ -29,6 +29,7 @@ interface ChromeMediaConstraints {
 export interface ScreenshareDeps {
   getRoom: () => Room | null;
   isSignalOpen: () => boolean;
+  isDND: () => boolean;
   ensureConnected: () => Promise<void>;
   waitForConnected: (timeoutMs?: number) => Promise<boolean>;
 }
@@ -64,8 +65,7 @@ export class Screenshare implements Disposable {
    * Returns true if sharing started successfully
    */
   async start(): Promise<boolean> {
-    if (this._disposed) return false;
-    if (this._isPending) return false;
+    if (this._disposed || this.deps.isDND() || this._isPending) return false;
     if (this._isSharing) return true;
     if (this.checkIsSharing()) {
       this._isSharing = true;
@@ -74,79 +74,73 @@ export class Screenshare implements Disposable {
 
     this._desiredSharing = true;
     this._isPending = true;
+    let tracks: LocalTrack[] = [];
+    let room: Room | null = null;
+    let started = false;
     AVLogger.info('screenshare.start');
 
     try {
-      // Get tracks based on environment (Electron vs Web)
-      const tracks = await this.captureTracks();
+      tracks = await this.captureTracks();
+      if (!this.canShare() || tracks.length === 0) return false;
+      for (const track of tracks) this.watchTrackEnded(track);
 
-      if (!tracks || tracks.length === 0) {
-        AVLogger.info('screenshare.cancelled');
-        this._isPending = false;
-        return false;
-      }
+      room = await this.connectedRoom();
+      if (!room || !this.canShare()) return false;
 
-      // Get room - we need it for publishing
-      let room = this.deps.getRoom();
-
-      // If no room, try to connect first
-      if (!room || !this.deps.isSignalOpen()) {
-        if (room && !this.deps.isSignalOpen()) {
-          AVLogger.warn('screenshare.signal_closed');
-        }
-        AVLogger.debug('screenshare.waiting_for_room');
-        await this.deps.ensureConnected();
-        // Increase timeout for Docker Desktop which has slower ICE negotiation
-        const connected = await this.deps.waitForConnected(20000);
-
-        if (!connected) {
-          AVLogger.warn('screenshare.connection_failed', { reason: 'timeout' });
-          this.cleanupTracks(tracks);
-          this._isPending = false;
-          return false;
-        }
-
-        room = this.deps.getRoom();
-        if (!room) {
-          AVLogger.warn('screenshare.connection_failed', { reason: 'no_room_after_wait' });
-          this.cleanupTracks(tracks);
-          this._isPending = false;
-          return false;
-        }
-      }
-
-      // Publish tracks
       for (const track of tracks) {
+        if (!this.canShare()) return false;
         await room.localParticipant.publishTrack(track);
-
-        // Set content hint for screen content
+        if (!this.canShare()) return false;
         try {
           const mst = (track as TrackLike).mediaStreamTrack;
-          if (mst && 'contentHint' in mst) {
-            mst.contentHint = 'detail';
-          }
-        } catch {}
-
-        // Watch for track ended (user stops via browser UI)
-        this.watchTrackEnded(track);
-
-        AVLogger.debug('screenshare.track_published', {
-          kind: String((track as TrackLike).kind),
-          source: String((track as TrackLike).source),
-        });
+          if (mst && 'contentHint' in mst) mst.contentHint = 'detail';
+        } catch (error) {
+          AVLogger.debug('screenshare.content_hint.error', { error: String(error) });
+        }
       }
 
       this._tracks = tracks;
       this._isSharing = true;
-      this._isPending = false;
+      started = true;
       void this._beginAppNapPrevention();
-
       AVLogger.info('screenshare.started');
       return true;
     } catch (error) {
       AVLogger.error('screenshare.start.error', { error: String(error) });
-      this._isPending = false;
       return false;
+    } finally {
+      if (!started) {
+        this._cleanupTrackEndedHandlers();
+        this.cleanupTracks(tracks);
+        await this.discardPublications(room, tracks);
+      }
+      this._isPending = false;
+    }
+  }
+
+  private canShare(): boolean {
+    return !this._disposed && this._desiredSharing && !this.deps.isDND();
+  }
+
+  private async connectedRoom(): Promise<Room | null> {
+    const room = this.deps.getRoom();
+    if (room && this.deps.isSignalOpen()) return room;
+
+    await this.deps.ensureConnected();
+    if (!this.canShare()) return null;
+    const connected = await this.deps.waitForConnected(20000);
+    if (!this.canShare() || !connected) return null;
+    return this.deps.getRoom();
+  }
+
+  private async discardPublications(room: Room | null, tracks: LocalTrack[]): Promise<void> {
+    if (!room) return;
+    for (const track of tracks) {
+      try {
+        await room.localParticipant.unpublishTrack(track);
+      } catch (error) {
+        AVLogger.warn('screenshare.unpublish.error', { error: String(error) });
+      }
     }
   }
 
@@ -221,9 +215,11 @@ export class Screenshare implements Disposable {
 
   dispose(): void {
     if (this._disposed) return;
+    // stop() must enter before disposal closes the public API.
+    void this.stop().catch((error) => {
+      AVLogger.warn('screenshare.dispose.error', { error: String(error) });
+    });
     this._disposed = true;
-
-    this.stop().catch(() => {});
   }
 
   // ============================================================================
