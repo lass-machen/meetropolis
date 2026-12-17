@@ -22,7 +22,9 @@ const makeTrack = vi.hoisted(() => (kind: 'audio' | 'video') => {
   return { kind, mediaStreamTrack, setEnabled: () => {}, stop: () => {} };
 });
 
-vi.mock('livekit-client', () => ({
+// Real enums, so code that subscribes to participant or room events keeps working.
+vi.mock('livekit-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('livekit-client')>()),
   createLocalTracks: vi.fn(() => Promise.resolve([makeTrack('video')])),
   LocalVideoTrack: class {},
   Room: class {
@@ -41,6 +43,8 @@ function makeParticipant() {
   const trackPublications = new Map<string, Publication>();
   return {
     trackPublications,
+    on: vi.fn(),
+    off: vi.fn(),
     publishTrack: vi.fn((track: FakeTrack) => {
       const source = track.kind === 'audio' ? 'microphone' : 'camera';
       trackPublications.set(source, { track, kind: track.kind, source });
