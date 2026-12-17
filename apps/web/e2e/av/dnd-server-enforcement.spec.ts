@@ -172,17 +172,25 @@ async function runObservedSession(
   flow: (session: Session) => Promise<void>,
 ) {
   const session = await joinDndUsers(fixtures.roomUsers, fixtures.stack);
-  const counts = consoleCounters([session.sender.page, session.listener.page]);
+  const counter = consoleCounters([session.sender.page, session.listener.page]);
   try {
     await flow(session);
-    expect(counts, 'DND transitions must finish without permission errors, publish timeouts or page errors').toEqual({
+    await counter.flush();
+    expect(
+      counter.counts,
+      'DND transitions must finish without permission errors, publish timeouts or page errors',
+    ).toEqual({
       insufficientPermissions: 0,
       publishTimeout: 0,
       pageErrors: 0,
     });
   } finally {
-    console.info(`[dnd-server-e2e] ${label} console=${JSON.stringify(counts)}`);
-    await testInfo.attach(`${label}-console-counts`, { body: JSON.stringify(counts), contentType: 'application/json' });
+    await counter.flush();
+    console.info(`[dnd-server-e2e] ${label} console=${JSON.stringify(counter.counts)}`);
+    await testInfo.attach(`${label}-console-counts`, {
+      body: JSON.stringify(counter.counts),
+      contentType: 'application/json',
+    });
     await recordEvidence(testInfo, `${label}-final-state`, Date.now(), await session.readServer());
   }
 }

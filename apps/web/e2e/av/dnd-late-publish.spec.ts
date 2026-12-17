@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import type { RoomUsersFactory, TestStackEnv } from '../fixtures';
 import { appRouteUrl, waitForParticipant } from '../fixtures/helpers';
+import { fullConsoleText } from './dndServerSupport';
 import { installMediaFlowObserver, readMediaFlowSnapshot } from './mediaFlow';
 import { unmutedAudioForIdentity } from './remoteAudio';
 
@@ -27,16 +28,17 @@ const scenarios = [
 ];
 
 function delayMicrophoneCapture(delayMs: number): void {
-  const devices = navigator.mediaDevices;
-  const getUserMedia = devices.getUserMedia.bind(devices);
-  devices.getUserMedia = async (constraints) => {
-    if (!constraints?.audio || constraints.video) return getUserMedia(constraints);
+  const prototype = Object.getPrototypeOf(navigator.mediaDevices) as MediaDevices;
+  const original = prototype.getUserMedia;
+  // WebKit may replace navigator.mediaDevices, so patch the prototype.
+  prototype.getUserMedia = async function (this: MediaDevices, constraints?: MediaStreamConstraints) {
+    if (!constraints?.audio || constraints.video) return original.call(this, constraints);
 
     const start = performance.now();
     let source = 'native';
     let stream: MediaStream;
     try {
-      stream = await getUserMedia(constraints);
+      stream = await original.call(this, constraints);
     } catch (error) {
       if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error;
       source = 'synthetic';
@@ -104,20 +106,28 @@ for (const { title, captureDelayMs, dndDelayMs, settleMs, dndBeforeCapture } of 
 
     let captureAt = 0;
     let timeoutAt = 0;
+    const pendingConsoleReads: Promise<void>[] = [];
     sender.page.on('console', (message) => {
-      const text = message.text();
-      if (text.startsWith('[dnd-e2e]') && captureAt === 0) {
-        captureAt = Date.now();
-        console.info(text);
-      }
-      if (/\[track\.mic\.publish_failed\].*publish_timeout/.test(text) && timeoutAt === 0) {
-        timeoutAt = Date.now();
-        console.info(text);
-      }
+      const messageAt = Date.now();
+      pendingConsoleReads.push(
+        fullConsoleText(message)
+          .catch(() => '')
+          .then((text) => {
+            if (text.startsWith('[dnd-e2e]') && captureAt === 0) {
+              captureAt = messageAt;
+              console.info(text);
+            }
+            if (/\[track\.mic\.publish_failed\].*publish_timeout/.test(text) && timeoutAt === 0) {
+              timeoutAt = messageAt;
+              console.info(text);
+            }
+          }),
+      );
     });
     await micOff.click();
     const clickedAt = Date.now();
     await sender.page.waitForTimeout(dndDelayMs);
+    await Promise.all(pendingConsoleReads);
     expect(timeoutAt, 'Microphone publish timeout must be reported before enabling DND').toBeGreaterThan(0);
     console.info(
       `Sender before DND at ${Date.now() - clickedAt} ms: publish_timeout at ${timeoutAt - clickedAt} ms, mic=${await mic.getAttribute('title')}`,
