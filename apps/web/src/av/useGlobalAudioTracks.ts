@@ -149,19 +149,32 @@ function attachInitialAudioTracks(
 
 interface RoomWithEvents {
   on: (event: string, handler: (...args: unknown[]) => void) => void;
+  off?: (event: string, handler: (...args: unknown[]) => void) => void;
+}
+
+interface RegisteredLivekitEvents {
+  trackSubscribed: string;
+  trackUnsubscribed: string;
 }
 
 async function registerLivekitListeners(
   room: RoomWithEvents,
   handleTrackSubscribed: (...args: unknown[]) => void,
   handleTrackUnsubscribed: (...args: unknown[]) => void,
+  isActive: () => boolean,
+  onRegistered: (events: RegisteredLivekitEvents) => void,
 ): Promise<void> {
   try {
     const mod = await import('livekit-client');
+    if (!isActive()) return;
     const RoomEvent = mod.RoomEvent;
     if (RoomEvent) {
       room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
       room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
+      onRegistered({
+        trackSubscribed: RoomEvent.TrackSubscribed,
+        trackUnsubscribed: RoomEvent.TrackUnsubscribed,
+      });
     }
   } catch {}
 }
@@ -173,6 +186,8 @@ function setupGlobalAudioTracksEffect(avRef: React.MutableRefObject<AVManager | 
   const audioElements = new Map<string, AudioEntry>();
   const attachAudioTrack = buildAttachAudioTrack(audioElements, avRef);
   const detachAudioTrack = buildDetachAudioTrack(audioElements);
+  let disposed = false;
+  let registeredEvents: RegisteredLivekitEvents | undefined;
 
   const handleTrackSubscribed = (...args: unknown[]) => {
     const track = args[0] as (RemoteTrack & TrackLike) | undefined;
@@ -200,7 +215,21 @@ function setupGlobalAudioTracksEffect(avRef: React.MutableRefObject<AVManager | 
   };
 
   attachInitialAudioTracks(room, audioElements, attachAudioTrack);
-  void registerLivekitListeners(room as unknown as RoomWithEvents, handleTrackSubscribed, handleTrackUnsubscribed);
+  void registerLivekitListeners(
+    room as unknown as RoomWithEvents,
+    handleTrackSubscribed,
+    handleTrackUnsubscribed,
+    () => !disposed,
+    (events) => {
+      registeredEvents = events;
+      // Reconcile tracks that appeared after the initial snapshot but before
+      // the listeners became active.
+      if (!disposed) {
+        attachInitialAudioTracks(room, audioElements, attachAudioTrack);
+        emitAudioTracksChanged();
+      }
+    },
+  );
 
   // Defensive: react to audio-topology change events (emitted e.g. by
   // SubscriptionManager.restoreAllRemote() after DND exit). When DND is
@@ -221,6 +250,12 @@ function setupGlobalAudioTracksEffect(avRef: React.MutableRefObject<AVManager | 
   });
 
   return () => {
+    disposed = true;
+    if (registeredEvents) {
+      const eventRoom = room as unknown as RoomWithEvents;
+      eventRoom.off?.(registeredEvents.trackSubscribed, handleTrackSubscribed);
+      eventRoom.off?.(registeredEvents.trackUnsubscribed, handleTrackUnsubscribed);
+    }
     try {
       unsubscribeAudioChanged();
     } catch {}

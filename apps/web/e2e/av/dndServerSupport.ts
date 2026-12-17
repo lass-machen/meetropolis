@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { ConsoleMessage, Page, TestInfo } from '@playwright/test';
 import { RoomServiceClient } from 'livekit-server-sdk';
 
 import { expect } from '../fixtures';
@@ -13,18 +13,51 @@ export type ServerState = {
   tracks: Array<{ sid: string; type: number; muted: boolean }>;
 };
 
+export async function fullConsoleText(message: ConsoleMessage): Promise<string> {
+  const parts: string[] = [];
+  try {
+    parts.push(message.text());
+  } catch {
+    /* detached console message */
+  }
+  let args: Awaited<ReturnType<ConsoleMessage['args']>> = [];
+  try {
+    args = message.args();
+  } catch {
+    /* detached console message */
+  }
+  for (const arg of args) {
+    try {
+      const value = await arg.jsonValue();
+      parts.push(typeof value === 'string' ? value : JSON.stringify(value));
+    } catch {
+      // A detached console handle is best effort; message.text() remains usable.
+    }
+  }
+  return parts.filter(Boolean).join(' ');
+}
+
 // Capture stays entirely in the browser; no device or media file is required on the host.
 function installSyntheticMicrophone(): void {
-  const devices = navigator.mediaDevices;
-  const nativeCapture = devices.getUserMedia.bind(devices);
-  devices.getUserMedia = async (constraints) => {
-    if (!constraints?.audio || constraints.video) return nativeCapture(constraints);
+  const prototype = Object.getPrototypeOf(navigator.mediaDevices) as MediaDevices;
+  const original = prototype.getUserMedia;
+  // WebKit may replace navigator.mediaDevices, so patch the prototype.
+  prototype.getUserMedia = async function (this: MediaDevices, constraints?: MediaStreamConstraints) {
+    if (!constraints?.audio || constraints.video) return original.call(this, constraints);
     const context = new AudioContext();
     const tone = context.createOscillator();
     const destination = context.createMediaStreamDestination();
     tone.connect(destination);
     tone.start();
-    await context.resume();
+    // Firefox only resolves resume() once a real audio device runs; the track still delivers packets while the context stays suspended.
+    void context
+      .resume()
+      .catch((error: unknown) =>
+        console.warn(
+          'Synthetic microphone AudioContext resume failed',
+          error instanceof Error ? error.name : 'Unknown',
+        ),
+      );
     const stream = destination.stream;
     for (const track of stream.getTracks()) {
       let stopped = false;
@@ -202,15 +235,23 @@ export async function expectRemoteFlow(page: Page, sid: string, kind: MediaKind,
 
 export function consoleCounters(pages: Page[]) {
   const counts = { insufficientPermissions: 0, publishTimeout: 0, pageErrors: 0 };
+  const pending: Promise<void>[] = [];
   for (const page of pages) {
     page.on('pageerror', () => counts.pageErrors++);
     page.on('console', (message) => {
-      const text = message.text();
-      if (/insufficient permissions/i.test(text)) counts.insufficientPermissions++;
-      if (/publish_timeout/i.test(text)) counts.publishTimeout++;
+      pending.push(
+        fullConsoleText(message)
+          .catch(() => '')
+          .then((text) => {
+            if (/insufficient permissions/i.test(text)) counts.insufficientPermissions++;
+            if (/publish_timeout/i.test(text)) {
+              counts.publishTimeout++;
+            }
+          }),
+      );
     });
   }
-  return counts;
+  return { counts, flush: () => Promise.all(pending) };
 }
 
 export async function recordEvidence(testInfo: TestInfo, label: string, startedAt: number, state: ServerState | null) {
