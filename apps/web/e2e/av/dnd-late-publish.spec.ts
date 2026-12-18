@@ -93,7 +93,8 @@ async function joinNearbyUsers(roomUsers: RoomUsersFactory, stack: TestStackEnv,
 }
 
 for (const { title, captureDelayMs, dndDelayMs, settleMs, dndBeforeCapture } of scenarios) {
-  test(title, async ({ roomUsers, stack }) => {
+  // Carries real media under load, so it runs in its own single-worker gate pass.
+  test(title, { tag: '@timing' }, async ({ roomUsers, stack }) => {
     const { sender, listener } = await joinNearbyUsers(roomUsers, stack, captureDelayMs);
     const micOff = sender.page.getByTitle(/^(Unmute microphone|Mikrofon einschalten)/);
     const mic = sender.page.getByTitle(

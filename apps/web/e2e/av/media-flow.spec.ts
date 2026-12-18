@@ -625,14 +625,24 @@ async function runMediaFlowKind(
   }
 }
 
-mediaFlowTest('two-participant audio flow carries live bytes both ways', async ({ roomUsers, stack }, testInfo) => {
-  mediaFlowTest.setTimeout(180_000);
-  requireMeasuredCapture(testInfo, 'audio');
-  await runMediaFlowKind('audio', { roomUsers, stack }, testInfo);
-});
+// Carries real media under load, so it runs in its own single-worker gate pass.
+mediaFlowTest(
+  'two-participant audio flow carries live bytes both ways',
+  { tag: '@timing' },
+  async ({ roomUsers, stack }, testInfo) => {
+    mediaFlowTest.setTimeout(180_000);
+    requireMeasuredCapture(testInfo, 'audio');
+    await runMediaFlowKind('audio', { roomUsers, stack }, testInfo);
+  },
+);
 
-mediaFlowTest('two-participant video flow carries live bytes both ways', async ({ roomUsers, stack }, testInfo) => {
-  mediaFlowTest.setTimeout(180_000);
-  requireMeasuredCapture(testInfo, 'video');
-  await runMediaFlowKind('video', { roomUsers, stack }, testInfo);
-});
+// Carries real media under load, so it runs in its own single-worker gate pass.
+mediaFlowTest(
+  'two-participant video flow carries live bytes both ways',
+  { tag: '@timing' },
+  async ({ roomUsers, stack }, testInfo) => {
+    mediaFlowTest.setTimeout(180_000);
+    requireMeasuredCapture(testInfo, 'video');
+    await runMediaFlowKind('video', { roomUsers, stack }, testInfo);
+  },
+);
