@@ -43,7 +43,11 @@ export default defineConfig({
     },
   },
   build: {
-    sourcemap: true,
+    // Production builds ship no source maps: nothing consumes them, and the
+    // whole output directory is public (web image) or embedded (desktop).
+    // scripts/check-dist.mjs enforces this as part of `npm run build`.
+    // For local debugging: `npx vite build --sourcemap`.
+    sourcemap: false,
     minify: 'esbuild',
     target: 'es2020',
     // Never inline AudioWorklet modules. They are loaded through
