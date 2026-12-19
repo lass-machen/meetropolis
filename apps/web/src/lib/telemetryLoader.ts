@@ -13,7 +13,7 @@
  * rest of the surface lets the route effect drive pageview tracking without
  * coupling the OSS app to the telemetry provider's internals. This client tree
  * deliberately never names the proprietary tracker, so a pure OSS clone's
- * shipped client bundle and sourcemap reveal no vendor identity. (The OSS
+ * shipped client bundle reveals no vendor identity. (The OSS
  * server, by contrast, names the relay's server-side env contract — that is the
  * host-side integration surface, never shipped to browsers.)
  */
