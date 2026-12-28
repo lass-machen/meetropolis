@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-dist.mjs",
     "typecheck": "tsc --noEmit && npm run typecheck:e2e",
     "typecheck:e2e": "tsc -p tsconfig.lint.json",
     "preview": "vite preview --host 0.0.0.0 --port 5173",
