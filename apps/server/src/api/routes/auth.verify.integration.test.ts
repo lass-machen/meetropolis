@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrismaClient } from '../../db.js';
 import { hashEmailProof } from '../utils/emailProof.js';
+import { setAuthResolution } from '../utils/authState.js';
+import { handleVerifyRequest, handleVerifyToken } from './auth.verify.js';
 
 vi.mock('../../logger.js', () => ({
   logger: {
@@ -13,6 +15,18 @@ vi.mock('../../logger.js', () => ({
     warn: () => undefined,
   },
 }));
+
+// Bypass emailLoader's module cache per call without vi.resetModules(), so each
+// test exercises the real createOssEmailModule() (real SMTP retries or
+// oss-console fallback) while static imports stay outside the 5000 ms budget.
+vi.mock('../../emailLoader.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../emailLoader.js')>();
+  const { createOssEmailModule } = await import('../../email/index.js');
+  return {
+    ...actual,
+    getEmailModule: vi.fn(() => Promise.resolve(createOssEmailModule())),
+  };
+});
 
 if (!process.env.DATABASE_URL) throw new Error('auth.verify.integration.test.ts needs DATABASE_URL');
 
@@ -51,7 +65,24 @@ function setEnv(values: Partial<Record<EnvKey, string | undefined>>): void {
   }
 }
 
+let setTimeoutSpy: { mockRestore(): void } | null = null;
+
+beforeEach(() => {
+  const realSetTimeout = globalThis.setTimeout;
+  const skipRetryDelays = Object.assign(
+    <TArgs extends unknown[]>(
+      callback: (...args: TArgs) => void,
+      ms?: number,
+      ...args: TArgs
+    ): ReturnType<typeof setTimeout> => realSetTimeout(callback, ms === 800 || ms === 1600 ? 0 : ms, ...args),
+    { __promisify__: realSetTimeout.__promisify__ },
+  ) as typeof setTimeout;
+  setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(skipRetryDelays);
+});
+
 afterEach(async () => {
+  setTimeoutSpy?.mockRestore();
+  setTimeoutSpy = null;
   const currentUserIds = userIds.splice(0);
   if (currentUserIds.length) {
     await prisma.authEvent.deleteMany({ where: { userId: { in: currentUserIds } } });
@@ -72,9 +103,6 @@ async function setupCase(env: Partial<Record<EnvKey, string | undefined>>): Prom
   userId: string;
 }> {
   setEnv(env);
-  vi.resetModules();
-  const { handleVerifyRequest, handleVerifyToken } = await import('./auth.verify.js');
-  const { setAuthResolution } = await import('../utils/authState.js');
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {

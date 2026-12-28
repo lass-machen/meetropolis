@@ -65,6 +65,9 @@
     },
     "@prisma/config": {
       "effect": "^3.22.2"
+    },
+    "prisma": {
+      "mysql2": "^3.25.0"
     }
   }
 }
